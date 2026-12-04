@@ -113,6 +113,7 @@ export async function runPhotoReminderCheck(): Promise<{
     .from("stage_photos")
     .select("stage_id")
     .eq("media_type", "image")
+    .eq("kind", "listing")
     .in("stage_id", stageIds);
   const withPhotos = new Set((photoRows ?? []).map((p: any) => p.stage_id));
   const needPhotos = stages.filter((s: any) => !withPhotos.has(s.id));

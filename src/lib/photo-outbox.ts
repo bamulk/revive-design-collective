@@ -16,6 +16,9 @@ export type OutboxPhoto = {
   name: string;
   type: string;
   blob: Blob;
+  /** Which photo set it uploads into. Missing = "listing" (items queued
+   *  before condition photos existed). */
+  kind?: "listing" | "condition";
   createdAt: number;
   attempts: number;
 };

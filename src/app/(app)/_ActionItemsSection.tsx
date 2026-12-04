@@ -122,6 +122,7 @@ export default async function ActionItemsSection() {
     const { data: photoRows } = await supabase
       .from("stage_photos")
       .select("stage_id")
+      .eq("kind", "listing")
       .in(
         "stage_id",
         tomorrowRows.map((s) => s.id),

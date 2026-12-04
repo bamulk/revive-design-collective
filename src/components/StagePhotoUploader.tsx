@@ -51,6 +51,7 @@ export default function StagePhotoUploader({
   videoUploadUrlAction,
   maxVideoBytes = MAX_VIDEO_BYTES,
   stageId,
+  kind = "listing",
 }: {
   action: (formData: FormData) => Promise<void> | void;
   /** Records a video already uploaded to Storage. Enables video picking. */
@@ -68,6 +69,9 @@ export default function StagePhotoUploader({
   maxVideoBytes?: number;
   /** Required for video uploads — used to namespace the storage path. */
   stageId?: string;
+  /** Photo set this uploader feeds. Stored on offline-queued photos so
+   *  the outbox drain uploads them into the same set. */
+  kind?: "listing" | "condition";
 }) {
   const [items, setItems] = useState<Item[]>([]);
 
@@ -256,6 +260,7 @@ export default function StagePhotoUploader({
         name: file.name,
         type: file.type,
         blob: file,
+        kind,
       });
       updateItem(itemId, { status: "queued" });
       // Brief confirmation, then the global outbox pill takes over.

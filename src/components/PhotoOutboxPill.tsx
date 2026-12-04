@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CloudUpload, Loader2 } from "lucide-react";
-import { uploadStagePhotoAction } from "@/app/(app)/stages/actions";
+import {
+  uploadConditionPhotoAction,
+  uploadStagePhotoAction,
+} from "@/app/(app)/stages/actions";
 import { useKeyboardOpen } from "@/lib/use-keyboard-open";
 import {
   OUTBOX_EVENT,
@@ -76,7 +79,13 @@ export default function PhotoOutboxPill() {
               }),
             );
             fd.set("client_key", item.id);
-            await uploadStagePhotoAction(item.stageId, fd);
+            // Condition photos go back into the condition set; anything
+            // else (incl. items queued before `kind` existed) is listing.
+            if (item.kind === "condition") {
+              await uploadConditionPhotoAction(item.stageId, fd);
+            } else {
+              await uploadStagePhotoAction(item.stageId, fd);
+            }
             await removeFromOutbox(item.id);
           } catch (e) {
             if (isAlreadyDelivered(e)) {

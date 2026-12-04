@@ -393,6 +393,7 @@ export default async function StageDetailPage({
             defaultSquareFootage={stage.square_footage ?? ""}
             defaultBedrooms={stage.bedrooms ?? ""}
             defaultBathrooms={stage.bathrooms ?? ""}
+            defaultZillowUrl={stage.zillow_url ?? null}
           />
 
           <PackagePicker
@@ -707,6 +708,12 @@ export default async function StageDetailPage({
           minting runs in the background. */}
       <Suspense fallback={<StagePhotosFallback />}>
         <StagePhotos stageId={id} />
+      </Suspense>
+
+      {/* Condition photos — before install / after destage damage
+          records. Whole team can see and add; only admins can remove. */}
+      <Suspense fallback={<StagePhotosFallback />}>
+        <StagePhotos stageId={id} kind="condition" canDelete={isAdmin} />
       </Suspense>
 
       {/* Signature + Invoice sections are admin-only. Employees don't

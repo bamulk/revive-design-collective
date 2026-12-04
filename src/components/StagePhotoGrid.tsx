@@ -15,8 +15,11 @@ export type StagePhoto = {
    *  most one photo per stage has this set; falsy means the legacy
    *  earliest-by-created_at fallback is in effect. */
   isPrimary?: boolean;
-  /** Bound server action: deletePhotoAction.bind(null, photoId, stageId) */
-  deleteAction: () => Promise<void> | void;
+  /** Small caption on the tile (e.g. the upload date on condition photos). */
+  label?: string;
+  /** Bound server action: deletePhotoAction.bind(null, photoId, stageId).
+   *  Absent = this viewer can't delete it, so no delete control shows. */
+  deleteAction?: () => Promise<void> | void;
 };
 
 /**
@@ -79,6 +82,7 @@ export default function StagePhotoGrid({
     kind: p.kind ?? "image",
   }));
   const deleteById = new Map(photos.map((p) => [p.id, p.deleteAction]));
+  const anyDeletable = photos.some((p) => !!p.deleteAction);
 
   // Tailwind responsive classes for hiding "overflow" photos when
   // collapsed: indices 2-3 hide on mobile only (desktop shows 4),
@@ -97,10 +101,14 @@ export default function StagePhotoGrid({
   return (
     <PhotoLightbox
       photos={lightboxPhotos}
-      onDelete={async (id) => {
-        const fn = deleteById.get(id);
-        if (fn) await fn();
-      }}
+      onDelete={
+        anyDeletable
+          ? async (id) => {
+              const fn = deleteById.get(id);
+              if (fn) await fn();
+            }
+          : undefined
+      }
     >
       {(open) => (
         <>
@@ -184,16 +192,23 @@ export default function StagePhotoGrid({
                   <Star size={10} fill="currentColor" /> Main
                 </span>
               )}
+              {p.label && (
+                <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-black/60 text-white shadow-sm pointer-events-none">
+                  {p.label}
+                </span>
+              )}
               {/* Two-step inline delete — first tap arms the button,
                   second tap submits. Matches the pattern used for
                   payments / extensions / stage delete so the whole
                   app behaves the same way. */}
-              <PhotoDeleteButton
-                isArmed={confirmDeleteId === p.id}
-                arm={() => setConfirmDeleteId(p.id)}
-                cancel={() => setConfirmDeleteId(null)}
-                deleteAction={p.deleteAction}
-              />
+              {p.deleteAction && (
+                <PhotoDeleteButton
+                  isArmed={confirmDeleteId === p.id}
+                  arm={() => setConfirmDeleteId(p.id)}
+                  cancel={() => setConfirmDeleteId(null)}
+                  deleteAction={p.deleteAction}
+                />
+              )}
             </div>
           ))}
         </div>

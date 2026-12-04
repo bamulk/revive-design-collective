@@ -1,6 +1,7 @@
 "use server";
 
 import { after } from "next/server";
+import { linkZillowIfMissing, zillowUrlPatch } from "@/lib/zillow-link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -306,6 +307,10 @@ async function createStageCore(formData: FormData): Promise<string> {
     .select("id")
     .single();
   if (error) throw new Error(error.message);
+
+  // Saved before the form's Zillow lookup finished (or it never ran)?
+  // Find the link after the response.
+  after(() => linkZillowIfMissing(data.id));
 
   // Upload any photos picked on the form. Failures here don't block the
   // stage itself — surface them in the server log and keep going.
@@ -1583,7 +1588,7 @@ export async function updateStageAction(id: string, formData: FormData) {
   //   (b) whether to auto-recompute destage_date when stage_date moves.
   const { data: prev } = await supabase
     .from("stages")
-    .select("status, stage_date, destage_date, stage_length_days")
+    .select("status, stage_date, destage_date, stage_length_days, address, city")
     .eq("id", id)
     .single();
   const pricing = parsePricingFromForm(formData);
@@ -1629,7 +1634,6 @@ export async function updateStageAction(id: string, formData: FormData) {
     square_footage: parseIntOrNull(formData.get("square_footage")),
     bedrooms: parseIntOrNull(formData.get("bedrooms")),
     bathrooms: parseFloatOrNull(formData.get("bathrooms")),
-    zillow_url: ((formData.get("zillow_url") as string) || "").trim() || null,
     primary_only:
       formData.get("primary_only") === "on" ||
       formData.get("primary_only") === "true",
@@ -1641,12 +1645,23 @@ export async function updateStageAction(id: string, formData: FormData) {
         .trim()
         .toLowerCase() || null,
   };
+  // Zillow link: only what this form changed; see zillowUrlPatch.
+  const zillowPatch = zillowUrlPatch(formData, prev ?? null, {
+    address: payload.address,
+    city: payload.city,
+  });
   // Don't require a package on update — many imported (Trello) stages
   // have no package_key on file and editing one of those should still
   // be allowed. The 'New stage' flow keeps the strict check since that
   // path is always typed in fresh.
-  const { error } = await supabase.from("stages").update(payload).eq("id", id);
+  const { error } = await supabase
+    .from("stages")
+    .update({ ...payload, ...zillowPatch })
+    .eq("id", id);
   if (error) throw new Error(error.message);
+  // No link after this save (address changed, lookup unfinished)? Find
+  // it after the response so the daily pending check covers the home.
+  after(() => linkZillowIfMissing(id));
   // NO revalidatePath here. Revalidating the current route makes Next
   // auto-refresh the page the user is on — re-rendering the heavy stage
   // route and re-suspending its photo/payment/extension sections into
@@ -1784,6 +1799,7 @@ async function saveStagePhoto(
   file: File,
   caption: string | null,
   clientKey?: string | null,
+  kind: "listing" | "condition" = "listing",
 ) {
   const supabase = await createClient();
   const {
@@ -1803,6 +1819,7 @@ async function saveStagePhoto(
     storage_path: path,
     caption,
     media_type: "image",
+    kind,
     uploaded_by: user?.id ?? null,
   });
   if (error) throw new Error(error.message);
@@ -1841,6 +1858,23 @@ export async function attachStageVideoAction(
   stageId: string,
   storagePath: string,
 ) {
+  await attachVideo(stageId, storagePath, "listing");
+}
+
+/** Record a condition video (before install / after destage). Same as
+ *  attachStageVideoAction but the row is kept out of the listing photos. */
+export async function attachConditionVideoAction(
+  stageId: string,
+  storagePath: string,
+) {
+  await attachVideo(stageId, storagePath, "condition");
+}
+
+async function attachVideo(
+  stageId: string,
+  storagePath: string,
+  kind: "listing" | "condition",
+) {
   const { userId } = await requireTeamMember();
   // The client builds the path as `${stageId}/...` (optionally behind the
   // r2: marker); reject anything that doesn't live under this stage so a
@@ -1854,13 +1888,17 @@ export async function attachStageVideoAction(
     stage_id: stageId,
     storage_path: storagePath,
     media_type: "video",
+    kind,
     uploaded_by: userId,
   });
   if (error) throw new Error(error.message);
   await logActivity(supabase, {
     kind: "photo_added",
     stageId,
-    details: { count: 1, media: "video" },
+    details:
+      kind === "condition"
+        ? { count: 1, media: "video", kind: "condition" }
+        : { count: 1, media: "video" },
   });
   revalidatePath(`/stages/${stageId}`);
 }
@@ -1876,6 +1914,28 @@ export async function uploadStagePhotoAction(stageId: string, formData: FormData
     kind: "photo_added",
     stageId,
     details: { count: 1 },
+  });
+  revalidatePath(`/stages/${stageId}`);
+}
+
+/** Upload a condition photo (before install / after destage). Kept out
+ *  of the listing photos: never the stage's picture, never counts as
+ *  "has photos". */
+export async function uploadConditionPhotoAction(
+  stageId: string,
+  formData: FormData,
+) {
+  await requireTeamMember();
+  const file = formData.get("file") as File | null;
+  const caption = (formData.get("caption") as string) || null;
+  const clientKey = (formData.get("client_key") as string) || null;
+  if (!file || file.size === 0) throw new Error("No file");
+  await saveStagePhoto(stageId, file, caption, clientKey, "condition");
+  const supabase = await createClient();
+  await logActivity(supabase, {
+    kind: "photo_added",
+    stageId,
+    details: { count: 1, kind: "condition" },
   });
   revalidatePath(`/stages/${stageId}`);
 }
@@ -2331,12 +2391,33 @@ export async function advanceStageStatusAction(
 }
 
 export async function deleteStagePhotoAction(photoId: string, stageId: string) {
+  const { userId } = await requireTeamMember();
   const supabase = await createClient();
   const { data: photo } = await supabase
     .from("stage_photos")
-    .select("storage_path")
+    .select("storage_path, kind, stage_id")
     .eq("id", photoId)
     .single();
+  // Nothing readable (already removed, or the read failed): delete
+  // nothing, so a condition photo can't slip past the admin check below.
+  if (!photo) {
+    revalidatePath(`/stages/${stageId}`);
+    return;
+  }
+  if (photo.stage_id !== stageId) {
+    throw new Error("Photo not found.");
+  }
+  // Condition photos are evidence of existing damage: admins only.
+  if (photo?.kind === "condition") {
+    const { data: me } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", userId)
+      .single();
+    if (me?.role !== "admin") {
+      throw new Error("Only an admin can remove condition photos.");
+    }
+  }
   if (photo?.storage_path) {
     if (isR2Path(photo.storage_path)) {
       try {
@@ -2377,11 +2458,17 @@ export async function setStagePrimaryPhotoAction(
     // Was this photo already the primary? Toggle behavior.
     const { data: cur } = await supabase
       .from("stage_photos")
-      .select("is_primary, stage_id")
+      .select("is_primary, stage_id, kind")
       .eq("id", photoId)
       .single();
     if (!cur || cur.stage_id !== stageId) {
       return { ok: false, error: "Photo not found." };
+    }
+    if (cur.kind === "condition") {
+      return {
+        ok: false,
+        error: "A condition photo can't be the stage's main photo.",
+      };
     }
     const willBePrimary = !cur.is_primary;
 

@@ -5,12 +5,15 @@ import { isR2Configured, isR2Path, presignDownloadMany } from "@/lib/r2";
 import StagePhotoUploader from "@/components/StagePhotoUploader";
 import {
   uploadStagePhotoAction,
+  uploadConditionPhotoAction,
   deleteStagePhotoAction,
   attachStageVideoAction,
+  attachConditionVideoAction,
   createVideoUploadUrlAction,
 } from "@/app/(app)/stages/actions";
 import { THUMB, FULL } from "@/lib/photo-urls";
 import { signThumbsCached, signPlainCached } from "@/lib/sign-thumbs";
+import { formatMDY } from "@/lib/time";
 
 /**
  * Async server component for the stage-page Photos section. Wrapped in
@@ -22,18 +25,29 @@ import { signThumbsCached, signPlainCached } from "@/lib/sign-thumbs";
  * the upload / delete server actions. The parent just needs to pass
  * the stage id and the viewer's admin status (for the "main photo"
  * star).
+ *
+ * `kind="condition"` renders the separate Condition photos section
+ * (before install / after destage damage records): no main-photo star,
+ * each tile shows its upload date, and `canDelete` (admins only) gates
+ * the delete control.
  */
 export default async function StagePhotos({
   stageId,
+  kind = "listing",
+  canDelete = true,
 }: {
   stageId: string;
+  kind?: "listing" | "condition";
+  canDelete?: boolean;
 }) {
   const supabase = await createClient();
+  const isCondition = kind === "condition";
 
   const { data: photoRows } = await supabase
     .from("stage_photos")
-    .select("id, storage_path, is_primary, media_type")
+    .select("id, storage_path, is_primary, media_type, created_at")
     .eq("stage_id", stageId)
+    .eq("kind", kind)
     .order("created_at", { ascending: false });
 
   const rows = photoRows ?? [];
@@ -71,6 +85,7 @@ export default async function StagePhotos({
       id: p.id,
       storage_path: p.storage_path,
       is_primary: !!p.is_primary,
+      created_at: p.created_at as string | null,
       kind: (isVideo ? "video" : "image") as "image" | "video",
       // For a video, the thumb and full URL are the same streamed object.
       thumbUrl: isVideo ? url : thumbByPath.get(p.storage_path),
@@ -78,8 +93,12 @@ export default async function StagePhotos({
     };
   });
 
-  const uploadPhoto = uploadStagePhotoAction.bind(null, stageId);
-  const attachVideo = attachStageVideoAction.bind(null, stageId);
+  const uploadPhoto = (
+    isCondition ? uploadConditionPhotoAction : uploadStagePhotoAction
+  ).bind(null, stageId);
+  const attachVideo = (
+    isCondition ? attachConditionVideoAction : attachStageVideoAction
+  ).bind(null, stageId);
   // With R2 configured, videos bypass Supabase's per-file ceiling.
   const r2On = isR2Configured();
   const maxVideoBytes = r2On ? 2 * 1024 * 1024 * 1024 : 50 * 1024 * 1024;
@@ -93,21 +112,29 @@ export default async function StagePhotos({
 
   return (
     <CollapsibleSection
-      id={`stage-${stageId}-photos`}
-      title="Photos"
+      id={isCondition ? `stage-${stageId}-condition-photos` : `stage-${stageId}-photos`}
+      title={isCondition ? "Condition photos" : "Photos"}
       subtitle={subtitle}
       defaultOpen
     >
+      {isCondition && (
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Before install and after destage: walls, floors, and any existing
+          damage. Kept separate from the listing photos and never used as
+          the stage&apos;s picture. Only admins can remove these.
+        </p>
+      )}
       <StagePhotoUploader
         action={uploadPhoto}
         videoAction={attachVideo}
         videoUploadUrlAction={r2On ? createVideoUploadUrlAction : undefined}
         maxVideoBytes={maxVideoBytes}
         stageId={stageId}
+        kind={kind}
       />
       <StagePhotoGrid
         stageId={stageId}
-        canEditPrimary
+        canEditPrimary={!isCondition}
         photos={signed
           .filter((p) => p.thumbUrl && p.fullUrl)
           .map((p) => ({
@@ -116,7 +143,13 @@ export default async function StagePhotos({
             thumbUrl: p.thumbUrl!,
             fullUrl: p.fullUrl!,
             isPrimary: p.is_primary,
-            deleteAction: deleteStagePhotoAction.bind(null, p.id, stageId),
+            label:
+              isCondition && p.created_at
+                ? formatMDY(new Date(p.created_at))
+                : undefined,
+            deleteAction: canDelete
+              ? deleteStagePhotoAction.bind(null, p.id, stageId)
+              : undefined,
           }))}
       />
     </CollapsibleSection>
