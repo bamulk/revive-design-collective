@@ -52,3 +52,38 @@ git log --reverse --oneline 6bb5994..upstream/main
    to the end.
 8. Verify: `npx tsc --noEmit` and `npm run build`.
 9. Merge to `main`, push, run the new migrations on Supabase, redeploy.
+
+## Ported manually (not a full sync)
+
+These were brought over by hand. They do **not** move the "Last synced up to"
+line above: a later sync will meet them again and should skip or reconcile them.
+
+### 2026-12-04: Zillow address lookup fix
+
+The old RapidAPI service ("Zillow.com Live Data Scraper") has answered 502
+since about 10/19/2026, so "Look up from address" failed. Ported from upstream
+`c66c01b`, `6743026`, `0b5103c`, `192ff3a` and the `src/lib` part of `8b59b11`,
+taking upstream `main`'s current version of each file:
+
+- Taken: `src/lib/listing-service.ts` (OpenWeb Ninja "Real-Time Real-Estate
+  Data" on RapidAPI, same `RAPIDAPI_KEY`), `src/lib/property-lookup.ts`,
+  `src/lib/property-fill.ts`, `src/lib/property-records.ts` (RentCast public
+  records, inert without `RENTCAST_API_KEY`), `src/lib/zillow-link.ts`;
+  `/api/property-lookup` (team only, `records=1` / `facts=1`, 503 when
+  Zillow's search is down); `PropertyDetailsFields` logic (kept Revive's
+  markup and classes, not upstream's `@/components/ui` tokens) with
+  `defaultZillowUrl`; estimate and stage actions only send/clear
+  `zillow_url` when the form changed the link (`zillowUrlPatch`) and link a
+  missing one after save (`linkZillowIfMissing`).
+- Migration: upstream `081_property_record_lookups.sql` became Revive's
+  `077_property_record_lookups.sql` (only needed once `RENTCAST_API_KEY` is
+  set).
+- Daily listing check (`/api/cron/check-listing-status`): kept Revive's own
+  route and columns, adapted to the new `ListingStatusResult` (ok / no_data /
+  error), stops early when the service looks down or 30 or fewer monthly
+  calls are left.
+- Not taken: upstream's `src/lib/listing-check*.ts`, the listing-check run
+  tables and migrations, the dashboard "Pending listings" changes, the
+  stage-page status display changes, `scripts/test-listing-check.mjs` and
+  `scripts/backfill-zillow-urls.mjs` changes, and the daily check's
+  link backstop for staged homes with no link.

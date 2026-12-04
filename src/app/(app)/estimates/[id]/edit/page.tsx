@@ -92,10 +92,8 @@ export default async function EditEstimatePage({
           defaultBathrooms={
             stage.bathrooms != null ? Number(stage.bathrooms) : ""
           }
+          defaultZillowUrl={stage.zillow_url ?? null}
         />
-        {stage.zillow_url && (
-          <input type="hidden" name="zillow_url" value={stage.zillow_url} />
-        )}
         <PackagePicker
           defaultPackageKey={stage.package_key ?? null}
           defaultAddOns={addOns}

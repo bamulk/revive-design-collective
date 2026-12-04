@@ -18,6 +18,8 @@ import {
   sumLineItems,
   type SelectedAddOn,
 } from "@/lib/pricing";
+import { after } from "next/server";
+import { linkZillowIfMissing, zillowUrlPatch } from "@/lib/zillow-link";
 
 /** Generates a 32-char URL-safe token for the public accept link. */
 function newToken(): string {
@@ -193,6 +195,9 @@ export async function createEstimateAction(formData: FormData) {
   // Failures are non-fatal: the page then shows "Not sent" honestly
   // and the admin sends manually.
   const newStageId = data.id;
+  // Saved before the form's Zillow lookup finished (or it never ran)?
+  // Find the link after the response.
+  after(() => linkZillowIfMissing(newStageId));
   try {
     const admin = createAdminClient();
     const res = await sendEstimateEmailFor(admin, newStageId);
@@ -243,6 +248,13 @@ export async function updateEstimateAction(stageId: string, formData: FormData) 
   const address = String(formData.get("address") || "").trim();
   if (!address) throw new Error("Address is required");
 
+  // For the Zillow link rule below (zillowUrlPatch).
+  const { data: prevRow } = await supabase
+    .from("stages")
+    .select("address, city, zillow_url")
+    .eq("id", stageId)
+    .maybeSingle();
+
   const pricing = parsePricingFromForm(formData);
   if (!pricing.packageKey && !(pricing.amount > 0)) {
     throw new Error("Pick a package or enter a custom price");
@@ -282,7 +294,6 @@ export async function updateEstimateAction(stageId: string, formData: FormData) 
     square_footage: parseIntOrNull(formData.get("square_footage")),
     bedrooms: parseIntOrNull(formData.get("bedrooms")),
     bathrooms: parseFloatOrNull(formData.get("bathrooms")),
-    zillow_url: ((formData.get("zillow_url") as string) || "").trim() || null,
     primary_only:
       formData.get("primary_only") === "on" ||
       formData.get("primary_only") === "true",
@@ -307,10 +318,17 @@ export async function updateEstimateAction(stageId: string, formData: FormData) 
 
   const { error } = await supabase
     .from("stages")
-    .update(patch)
+    .update({
+      ...patch,
+      ...zillowUrlPatch(formData, prevRow ?? null, {
+        address: patch.address,
+        city: patch.city,
+      }),
+    })
     .eq("id", stageId)
     .eq("status", "estimate");
   if (error) throw new Error(error.message);
+  after(() => linkZillowIfMissing(stageId));
 
   revalidatePath("/estimates");
   revalidatePath(`/estimates/${stageId}`);
