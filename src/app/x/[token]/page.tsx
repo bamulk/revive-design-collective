@@ -3,6 +3,7 @@ import Image from "next/image";
 import { notFound } from "next/navigation";
 import { loadStageByToken } from "@/lib/extension-core";
 import { formatMDY } from "@/lib/time";
+import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
 import ExtensionActions from "./ExtensionActions";
 
 /**
@@ -25,7 +26,10 @@ export default async function ExtensionPage({
   // confirmation screen instead.
   const alreadyDecided = stage.extension_token == null;
 
-  const extensionPreviewAmount = Math.round(Number(stage.amount ?? 0) * 50) / 100;
+  // The same fee the extension invoice will bill (set on the stage, or
+  // half of the staging amount).
+  const extensionPreviewAmount = extensionFee(stage);
+  const feeIsHalf = extensionIsHalf(stage);
 
   return (
     <div className="min-h-screen flex items-center justify-center p-6">
@@ -90,8 +94,8 @@ export default async function ExtensionPage({
                     invoice for{" "}
                     <span className="font-medium text-slate-900 dark:text-slate-100">
                       ${extensionPreviewAmount.toFixed(2)}
-                    </span>{" "}
-                    (50% of your original).
+                    </span>
+                    {feeIsHalf ? " (50% of your original)." : "."}
                   </span>
                 </li>
                 <li className="flex gap-2">
@@ -107,7 +111,10 @@ export default async function ExtensionPage({
               </ul>
             </div>
 
-            <ExtensionActions token={token} />
+            <ExtensionActions
+              token={token}
+              extensionAmount={extensionPreviewAmount}
+            />
           </>
         )}
 

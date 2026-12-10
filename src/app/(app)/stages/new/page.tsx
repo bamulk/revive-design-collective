@@ -10,6 +10,7 @@ import ExtraFeesFields from "@/components/ExtraFeesFields";
 import CustomLineItemsFields from "@/components/CustomLineItemsFields";
 import StagedRoomsFields from "@/components/StagedRoomsFields";
 import StageLengthField from "@/components/StageLengthField";
+import ExtensionFeeField from "@/components/ExtensionFeeField";
 import SecondaryRecipientFields from "@/components/SecondaryRecipientFields";
 import SubmitButton from "@/components/SubmitButton";
 import { requireAdmin } from "@/lib/require-admin";
@@ -136,6 +137,7 @@ export default async function NewStagePage({
           </span>
         </label>
         <StageLengthField />
+        <ExtensionFeeField />
         <ExtraFeesFields />
         <SecondaryRecipientFields />
         <PhotoPicker />

@@ -20,7 +20,7 @@ export default function ManualExtensionForm({
   defaultNewDestageDate,
 }: {
   stageId: string;
-  /** Pre-fill the amount input. Typically 50% of the original stage amount. */
+  /** Pre-fill the amount input. Typically the stage's extension fee. */
   defaultAmount: number;
   /** Pre-fill the new destage_date — usually current destage + 30 days. */
   defaultNewDestageDate: string | null;

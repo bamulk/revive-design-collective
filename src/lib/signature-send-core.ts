@@ -11,6 +11,7 @@ import { createEnvelope } from "./signature";
 import { buildStagePricing } from "@/lib/stage-pricing";
 import { stagedRoomsSummary } from "@/lib/staged-rooms";
 import { generateContractPdf } from "./contract-pdf";
+import { extensionFee, extensionIsHalf } from "./extension-fee";
 import {
   DEFAULT_TEMPLATE,
   type ContractTemplate,
@@ -24,7 +25,7 @@ export async function sendSignatureFromStage(
   const { data: stage } = await supabase
     .from("stages")
     .select(
-      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, staged_rooms, agent_note, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, signature_envelope_id, client:clients(id, name, email, address)"
+      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, signature_envelope_id, client:clients(id, name, email, address)"
     )
     .eq("id", stageId)
     .single();
@@ -119,6 +120,10 @@ export async function sendSignatureFromStage(
       typeof (stage as any).agent_note === "string"
         ? (stage as any).agent_note
         : null,
+    // This stage's 30-day extension fee ({{extension_amount}} and
+    // {{extension_price}} in the terms).
+    extensionFee: extensionFee(stage),
+    extensionIsHalf: extensionIsHalf(stage),
   });
 
   const path = `${stage.id}/${Date.now()}-${crypto.randomUUID()}.pdf`;

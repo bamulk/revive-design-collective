@@ -16,14 +16,21 @@ import {
  * action succeeds, the page revalidates and the parent server
  * component re-renders in its "decided" state.
  */
-export default function ExtensionActions({ token }: { token: string }) {
+export default function ExtensionActions({
+  token,
+  extensionAmount,
+}: {
+  token: string;
+  /** The fee for this 30-day extension (what the invoice will bill). */
+  extensionAmount: number;
+}) {
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<ExtensionResult | null>(null);
 
   function onExtend() {
     if (
       !confirm(
-        "Extend staging for another 30 days? We'll send a 50% invoice and let our team know.",
+        `Extend staging for another 30 days? We'll send an invoice for $${extensionAmount.toFixed(2)} and let our team know.`,
       )
     ) {
       return;

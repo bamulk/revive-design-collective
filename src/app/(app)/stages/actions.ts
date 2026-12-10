@@ -46,6 +46,7 @@ import {
   normalizeStageLength,
 } from "@/lib/stage-length";
 import { renderTermBody } from "@/lib/contract-pdf";
+import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
 import { logActivity } from "@/lib/activity-log";
 import { parseStagedRooms, stagedRoomLabels } from "@/lib/staged-rooms";
 
@@ -89,6 +90,24 @@ function parseStageLengthFromForm(formData: FormData): StageLength {
   }
   const ext = formData.get("extended_stage");
   return ext === "on" || ext === "true" ? 90 : 60;
+}
+
+/**
+ * The fee for each 30-day extension, from <ExtensionFeeField />.
+ * "half" (the default) stores NULL: half of the staging amount, the
+ * standard rule. "custom" requires a dollar amount, rounded to cents.
+ */
+function parseExtensionFeeFromForm(formData: FormData): number | null {
+  const mode = String(formData.get("extension_fee_mode") || "half");
+  if (mode !== "custom") return null;
+  const raw = String(formData.get("extension_fee") ?? "")
+    .replace(/[$,\s]/g, "")
+    .trim();
+  const n = raw === "" ? NaN : Number(raw);
+  if (!Number.isFinite(n) || n < 0 || n >= 1_000_000) {
+    throw new Error("Enter the extension fee (a dollar amount).");
+  }
+  return Math.round(n * 100) / 100;
 }
 
 function defaultDestage(
@@ -250,6 +269,7 @@ async function createStageCore(formData: FormData): Promise<string> {
 
   const stageDate = (formData.get("stage_date") as string) || null;
   const stageLengthDays = parseStageLengthFromForm(formData);
+  const extensionFeeValue = parseExtensionFeeFromForm(formData);
   const payload = {
     client_id: clientId,
     address: String(formData.get("address") || "").trim(),
@@ -261,6 +281,7 @@ async function createStageCore(formData: FormData): Promise<string> {
     line_items: pricing.lineItems,
     stage_date: stageDate,
     stage_length_days: stageLengthDays,
+    extension_fee: extensionFeeValue,
     destage_date: defaultDestage(
       stageDate,
       (formData.get("destage_date") as string) || null,
@@ -363,7 +384,7 @@ export async function sendSignerChoiceEmail(
   const { data: stage } = await supabase
     .from("stages")
     .select(
-      "id, address, city, stage_date, destage_date, stage_length_days, amount, package_key, add_ons, discount, travel_fee, line_items, staged_rooms, agent_note, handoff_token, client:clients(name, email)",
+      "id, address, city, stage_date, destage_date, stage_length_days, amount, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, handoff_token, client:clients(name, email)",
     )
     .eq("id", stageId)
     .single();
@@ -412,8 +433,10 @@ export async function sendSignerChoiceEmail(
       clientName: agent.name || "",
       propertyAddress: propertyLine,
       stageLengthDays: normalizeStageLength(stage.stage_length_days ?? 60),
+      extensionFee: extensionFee(stage),
+      extensionIsHalf: extensionIsHalf(stage),
     };
-    // Fill {{extension_amount}}, {{rental_period}}, etc. with this
+    // Fill {{extension_price}}, {{rental_period}}, etc. with this
     // stage's real values — same substitution the agreement PDF does.
     terms = (await getContractTemplate()).terms.map((t) => ({
       title: t.title,
@@ -1654,9 +1677,14 @@ export async function updateStageAction(id: string, formData: FormData) {
   // have no package_key on file and editing one of those should still
   // be allowed. The 'New stage' flow keeps the strict check since that
   // path is always typed in fresh.
+  // Extension fee: only when this form has the field, so other forms
+  // that post here never wipe it.
+  const extensionFeePatch = formData.has("extension_fee_mode")
+    ? { extension_fee: parseExtensionFeeFromForm(formData) }
+    : {};
   const { error } = await supabase
     .from("stages")
-    .update({ ...payload, ...zillowPatch })
+    .update({ ...payload, ...zillowPatch, ...extensionFeePatch })
     .eq("id", id);
   if (error) throw new Error(error.message);
   // No link after this save (address changed, lookup unfinished)? Find
@@ -2553,7 +2581,7 @@ export async function resendExtensionInvoiceAction(
     const { data: ext, error: extErr } = await supabase
       .from("stage_extensions")
       .select(
-        "id, stage_id, amount, extension_date, pdf_url, stage:stages(id, address, city, amount, bill_to, line_items, stage_date, destage_date, homeowner_name, homeowner_email, clients(name, email))",
+        "id, stage_id, amount, extension_date, pdf_url, stage:stages(id, address, city, amount, bill_to, line_items, extension_fee, stage_date, destage_date, homeowner_name, homeowner_email, clients(name, email))",
       )
       .eq("id", extensionId)
       .single();
@@ -2696,7 +2724,7 @@ export async function recordManualExtensionAction(
     const { data: stage, error: fetchErr } = await supabase
       .from("stages")
       .select(
-        "id, address, city, amount, bill_to, stage_date, destage_date, extension_count, homeowner_name, homeowner_email, clients(name, email)",
+        "id, address, city, amount, bill_to, line_items, extension_fee, stage_date, destage_date, extension_count, homeowner_name, homeowner_email, clients(name, email)",
       )
       .eq("id", stageId)
       .single();
@@ -2708,6 +2736,11 @@ export async function recordManualExtensionAction(
         : new Date().toISOString()
       : null;
 
+    // The extension's through-date, computed once: saved on the row
+    // AND printed on the invoice, so the two can never disagree.
+    const newDestage: string | null =
+      input.newDestageDate ?? (stage as any)?.destage_date ?? null;
+
     // Generate the PDF (best-effort — if it fails we still record
     // the row so the bookkeeping isn't lost).
     let pdfUrl: string | null = null;
@@ -2715,15 +2748,17 @@ export async function recordManualExtensionAction(
       const { generateExtensionInvoice } = await import(
         "@/lib/extension-core"
       );
-      const { url } = await generateExtensionInvoice(stage, amount);
+      const { url } = await generateExtensionInvoice(
+        stage,
+        amount,
+        newDestage ?? undefined,
+      );
       pdfUrl = url;
     } catch (e) {
       console.error("[recordManualExtension] PDF generation failed:", e);
     }
 
     // Insert the per-extension history row.
-    const newDestage =
-      input.newDestageDate ?? (stage as any)?.destage_date ?? null;
     const { data: extRow, error: insErr } = await supabase
       .from("stage_extensions")
       .insert({

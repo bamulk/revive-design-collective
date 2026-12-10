@@ -2,7 +2,7 @@
  * Server-side logic for the staging-extension flow.
  *
  *   extendStage()       — Client confirms an extension. Bumps the
- *                         destage_date 30 days, generates a 50% invoice
+ *                         destage_date 30 days, generates the extension-fee invoice
  *                         PDF, stores it, and notifies admins.
  *   recordDestageChoice — Client confirms the existing destage_date
  *                         is fine. Just notifies admins.
@@ -18,7 +18,7 @@ import { sendEmail, isEmailConfigured } from "@/lib/email-send";
 import { emailButton } from "@/lib/email-button";
 import { sendPushToUsers, isPushConfigured } from "@/lib/push";
 import { todayPacificISO, addDaysISO, formatMDY } from "@/lib/time";
-import { parseLineItems, sumLineItems } from "@/lib/pricing";
+import { extensionFee } from "@/lib/extension-fee";
 
 const APP_NAME = "Revive Design Collective";
 
@@ -40,7 +40,7 @@ export async function loadStageByToken(token: string) {
     .select(
       `
         id, address, city, status, stage_date, destage_date, amount, bill_to,
-        package_key, add_ons, discount, line_items,
+        package_key, add_ons, discount, line_items, extension_fee,
         extension_token, extension_token_consumed, extension_count,
         extension_invoice_pdf_url, extension_invoice_amount,
         extension_invoice_paid_at, homeowner_name, homeowner_email, clients(name, email)
@@ -155,10 +155,10 @@ Thanks for choosing Revive Design Collective!`;
 
 /**
  * Build an extension invoice PDF, upload to Storage, return the
- * public URL + the amount used. Defaults to 50% of the original
- * stage amount when no override is supplied — that's the standard
- * extension fee for the /x auto flow. The manual-record flow passes
- * its own amount.
+ * public URL + the amount used. Defaults to the stage's extension fee
+ * (extensionFee(): the fee set on the stage, else half of the staging
+ * amount) when no override is supplied — that's the /x auto flow. The
+ * manual-record flow passes its own amount.
  */
 export async function generateExtensionInvoice(
   stage: any,
@@ -174,20 +174,20 @@ export async function generateExtensionInvoice(
   url: string;
   amount: number;
 }> {
-  // The standard extension fee is 50% of the original staging charge.
-  // One-time custom line items (e.g. "Piano move") are folded into
-  // stage.amount, so back them out — they shouldn't recur on the
-  // every-30-days extension. (Travel remains in the base, matching
-  // pre-existing behavior.)
-  const baseAmount =
-    Number(stage.amount ?? 0) - sumLineItems(parseLineItems(stage.line_items));
+  // The stage's extension fee: the fee set on the stage form, else 50%
+  // of the original staging charge with one-time custom line items
+  // (e.g. "Piano move") backed out, since they shouldn't recur on the
+  // every-30-days extension (see extensionFee() in lib/extension-fee).
   const extensionAmount =
     overrideAmount != null
       ? Math.round(overrideAmount * 100) / 100
-      : Math.round(Math.max(0, baseAmount) * 50) / 100;
+      : extensionFee(stage);
 
   const today = todayPacificISO();
-  const newDestage = addDaysISO(stage.destage_date ?? today, 30);
+  // The caller's through-date when given (it's the date the caller
+  // writes), else the current destage + 30 days.
+  const newDestage =
+    newDestageIso ?? addDaysISO(stage.destage_date ?? today, 30);
   const invoiceNumber = `${invoiceNumberFor(stage.id, today)}-X${
     (stage.extension_count ?? 0) + 1
   }`;
@@ -240,7 +240,7 @@ export async function generateExtensionInvoice(
  * Client clicked "Extend 30 more days".
  * - destage_date += 30 days
  * - extension_count++
- * - Generate + email the 50% invoice
+ * - Generate + email the extension invoice (the stage's extension fee)
  * - Notify admins
  */
 export async function extendStage(

@@ -11,11 +11,17 @@ export default async function StageExtensions({
   stageId,
   destageDate,
   stageAmount,
+  stageLineItems,
+  stageExtensionFee,
   clientEmail,
 }: {
   stageId: string;
   destageDate: string | null;
   stageAmount: number;
+  /** The stage's custom line items (left out of the half rule). */
+  stageLineItems?: unknown;
+  /** stages.extension_fee; null means half of the staging amount. */
+  stageExtensionFee?: number | null;
   /** For the per-row Send/Resend invoice button. */
   clientEmail: string | null;
 }) {
@@ -33,6 +39,8 @@ export default async function StageExtensions({
       stageId={stageId}
       destageDate={destageDate}
       stageAmount={stageAmount}
+      stageLineItems={stageLineItems}
+      stageExtensionFee={stageExtensionFee ?? null}
       clientEmail={clientEmail}
       extensions={(extensions ?? []).map((e: any) => ({
         id: e.id,

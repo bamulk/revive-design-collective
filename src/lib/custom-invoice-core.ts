@@ -14,6 +14,9 @@ import {
   parseInvoiceLineItems,
   fmtMoney,
 } from "@/lib/custom-invoice";
+import { renderTermBody } from "@/lib/contract-pdf";
+import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
+import { normalizeStageLength } from "@/lib/stage-length";
 
 const APP_NAME = "Revive Design Collective";
 
@@ -24,6 +27,36 @@ function escapeHtml(s: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
+}
+
+/**
+ * Template term bodies carry placeholders ({{extension_price}},
+ * {{rental_period}}, ...). With no linked stage there are no real
+ * values, so print neutral words instead and drop any others.
+ */
+function neutralTermBody(body: string): string {
+  let out = body
+    // An older template wording: "... staging fee ({{extension_amount}})".
+    .replace(
+      /50% of the original staging fee \(\{\{\s*extension_amount\s*\}\}\)/g,
+      "50% of the original staging fee",
+    )
+    .replace(
+      /\{\{\s*(extension_price|extension_amount)\s*\}\}/g,
+      "50% of the original staging fee",
+    )
+    .replace(/\{\{\s*rental_period\s*\}\}/g, "the agreed rental period");
+  if (/\{\{[^{}]*\}\}/.test(out)) {
+    // Any other placeholder has no stage to fill it: drop it, along with
+    // the space before it and any brackets left empty.
+    out = out
+      .replace(/\s*\{\{[^{}]*\}\}/g, "")
+      .replace(/\s*\(\s*\)/g, "")
+      .replace(/\s+([.,;:])/g, "$1")
+      .replace(/ {2,}/g, " ")
+      .trim();
+  }
+  return out;
 }
 
 const INVOICE_SELECT =
@@ -49,7 +82,47 @@ export async function generateCustomInvoicePdf(
   if (inv.include_staging_terms) {
     try {
       const tmpl = await getContractTemplate();
-      terms = [...PAYMENT_METHOD_TERMS, ...tmpl.terms.map((t) => t.body)];
+      // Fill the template's placeholders with the linked stage's real
+      // values (the same substitution the agreement does), so nothing
+      // like {{extension_price}} prints literally.
+      let stage: {
+        amount: number | string | null;
+        line_items: unknown;
+        extension_fee: number | string | null;
+        stage_date: string | null;
+        destage_date: string | null;
+        stage_length_days: number | null;
+        address: string | null;
+      } | null = null;
+      if (inv.stage_id) {
+        const { data } = await supabase
+          .from("stages")
+          .select(
+            "amount, line_items, extension_fee, stage_date, destage_date, stage_length_days, address",
+          )
+          .eq("id", inv.stage_id)
+          .maybeSingle();
+        stage = data ?? null;
+      }
+      const render = stage
+        ? (body: string) =>
+            renderTermBody(body, {
+              amount: Number(stage.amount ?? 0),
+              stageDate: stage.stage_date ?? null,
+              destageDate: stage.destage_date ?? null,
+              clientName: inv.bill_to_name || "",
+              propertyAddress: stage.address || "",
+              stageLengthDays: normalizeStageLength(
+                stage.stage_length_days ?? 60,
+              ),
+              extensionFee: extensionFee(stage),
+              extensionIsHalf: extensionIsHalf(stage),
+            })
+        : neutralTermBody;
+      terms = [
+        ...PAYMENT_METHOD_TERMS,
+        ...tmpl.terms.map((t) => render(t.body)),
+      ];
     } catch {
       // defaults are fine
     }

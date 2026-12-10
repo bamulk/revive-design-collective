@@ -47,6 +47,7 @@ import InlineStageFields, {
 } from "@/components/InlineStageFields";
 import BackLink from "@/components/BackLink";
 import ExtraFeesFields from "@/components/ExtraFeesFields";
+import ExtensionFeeField from "@/components/ExtensionFeeField";
 import CustomLineItemsFields from "@/components/CustomLineItemsFields";
 import StagedRoomsFields from "@/components/StagedRoomsFields";
 import AdvanceStatusButton from "@/components/AdvanceStatusButton";
@@ -497,6 +498,12 @@ export default async function StageDetailPage({
           <ExtraFeesFields
             defaultTravelFee={Number(stage.travel_fee ?? 0)}
           />
+          <ExtensionFeeField
+            defaultFee={
+              stage.extension_fee == null ? null : Number(stage.extension_fee)
+            }
+            note="An agreement already sent keeps the old fee until you use Send updated agreement."
+          />
           <div className="flex flex-col sm:flex-row gap-3">
             <SubmitButton
               pendingLabel="Saving…"
@@ -926,6 +933,10 @@ export default async function StageDetailPage({
             stageId={id}
             destageDate={stage.destage_date ?? null}
             stageAmount={Number(stage.amount ?? 0)}
+            stageLineItems={stage.line_items ?? null}
+            stageExtensionFee={
+              stage.extension_fee == null ? null : Number(stage.extension_fee)
+            }
             clientEmail={stage.clients?.email ?? null}
           />
         </Suspense>

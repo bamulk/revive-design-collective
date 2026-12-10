@@ -5,6 +5,7 @@ import { sendEmail, isEmailConfigured } from "@/lib/email-send";
 import { newExtensionToken } from "@/lib/extension-core";
 import { emailButton } from "@/lib/email-button";
 import { todayPacificISO, addDaysISO, formatMDY } from "@/lib/time";
+import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
 
 const APP_NAME = "Revive Design Collective";
 
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
   const { data: stages, error } = await supabase
     .from("stages")
     .select(
-      "id, address, city, stage_date, destage_date, extension_token, homeowner_name, homeowner_email, clients(name, email)",
+      "id, address, city, amount, line_items, extension_fee, stage_date, destage_date, extension_token, homeowner_name, homeowner_email, clients(name, email)",
     )
     .eq("status", "staged")
     .eq("destage_date", target)
@@ -107,16 +108,24 @@ export async function GET(req: NextRequest) {
     const firstName =
       (recipient.name || "there").split(" ")[0] || "there";
     const subject = `Action needed: staging at ${s.address}`;
+    // The stage's real extension fee: the same amount the extension
+    // invoice will bill.
+    const fee = `$${extensionFee(s).toFixed(2)}`;
+    const feeIsHalf = extensionIsHalf(s);
+    const feeText = feeIsHalf
+      ? `${fee} (50% of your original staging fee)`
+      : fee;
+    const feeHtml = feeIsHalf
+      ? `<strong>${fee}</strong> (50% of your original staging fee)`
+      : `<strong>${fee}</strong>`;
     const text = `Hi ${firstName},
 
 Your staging at ${s.address} is scheduled to be removed on ${formatMDY(s.destage_date)} (10 days from today).
 
-If you'd like to keep the staging in place for another 30 days, the extension is $50%* of your original invoice. Otherwise we'll come pick everything up on the scheduled day.
+If you'd like to keep the staging in place for another 30 days, the extension is ${feeText}. Otherwise we'll come pick everything up on the scheduled day.
 
 Let us know which you'd prefer:
 ${link}
-
-* For example, if your original invoice was $2,000, the 30-day extension would be $1,000.
 
 — Revive Design Collective`;
     const html = `<!DOCTYPE html>
@@ -124,7 +133,7 @@ ${link}
   <p>Hi ${firstName},</p>
   <p>Your staging at <strong>${s.address}</strong> is scheduled to be removed on
   <strong>${formatMDY(s.destage_date)}</strong> (10 days from today).</p>
-  <p>If you'd like to <strong>keep the staging</strong> for another 30 days, the extension is <strong>50%</strong> of your original invoice. Otherwise we'll come pick everything up on the scheduled day.</p>
+  <p>If you'd like to <strong>keep the staging</strong> for another 30 days, the extension is ${feeHtml}. Otherwise we'll come pick everything up on the scheduled day.</p>
   ${emailButton({ href: link, label: "Choose extend or destage" })}
   <p style="font-size:13px; color:#64748b;">If the button doesn't work, copy and paste this link:<br/><span style="word-break:break-all;">${link}</span></p>
   <hr style="border:none; border-top:1px solid #e2e8f0; margin:24px 0;" />

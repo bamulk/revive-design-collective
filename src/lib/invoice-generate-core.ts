@@ -12,6 +12,11 @@ import { buildStagePricing } from "@/lib/stage-pricing";
 import { stagedRoomsSummary } from "@/lib/staged-rooms";
 import { generateInvoicePdf, invoiceNumberFor } from "./invoice-pdf";
 import { PAYMENT_METHOD_TERMS } from "@/lib/custom-invoice";
+import {
+  extensionFee,
+  extensionIsHalf,
+  extensionPricePhrase,
+} from "@/lib/extension-fee";
 
 export async function generateInvoiceFor(
   supabase: SupabaseClient,
@@ -20,7 +25,7 @@ export async function generateInvoiceFor(
   const { data: stage } = await supabase
     .from("stages")
     .select(
-      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, staged_rooms, agent_note, bill_to, homeowner_name, homeowner_email, client:clients(name, email, address)"
+      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, bill_to, homeowner_name, homeowner_email, client:clients(name, email, address)"
     )
     .eq("id", stageId)
     .single();
@@ -114,7 +119,10 @@ export async function generateInvoiceFor(
     // `pricing.isCustomPrice ? null : PACKAGE_INCLUDES`.
     packageIncludesNote: null,
     terms: [
-      "Additional 30-day extensions available for 50% of the original stage amount.",
+      `Additional 30-day extensions available for ${extensionPricePhrase(
+        extensionFee(stage),
+        extensionIsHalf(stage),
+      )}.`,
       "$100 fee if staging team cannot access house the day of staging or destaging.",
       "Revive Design Collective reserves the right to destage after contract time has ended.",
       ...PAYMENT_METHOD_TERMS,

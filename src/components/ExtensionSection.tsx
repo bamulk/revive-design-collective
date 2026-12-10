@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { formatMDY } from "@/lib/time";
+import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
 import {
   markExtensionPaidAction,
   unmarkExtensionPaidAction,
@@ -41,6 +42,10 @@ type Props = {
   destageDate: string | null;
   /** Stage amount, used to suggest a default for manual entries. */
   stageAmount: number;
+  /** The stage's custom line items (left out of the half rule). */
+  stageLineItems?: unknown;
+  /** The fee set on the stage form; null means half of the staging amount. */
+  stageExtensionFee?: number | null;
   /** For the per-row Send/Resend invoice button. */
   clientEmail: string | null;
 };
@@ -56,8 +61,18 @@ export default function ExtensionSection({
   extensions,
   destageDate,
   stageAmount,
+  stageLineItems,
+  stageExtensionFee,
   clientEmail,
 }: Props) {
+  // The stage's fee for each 30-day extension, same as the invoice bills.
+  const feeStage = {
+    amount: stageAmount,
+    line_items: stageLineItems,
+    extension_fee: stageExtensionFee ?? null,
+  };
+  const fee = extensionFee(feeStage);
+  const feeIsHalf = extensionIsHalf(feeStage);
   const total = extensions.reduce((s, e) => s + Number(e.amount || 0), 0);
   // Standard extension term is 30 days (matches the /x auto flow).
   const defaultNewDestageDate = destageDate
@@ -80,6 +95,11 @@ export default function ExtensionSection({
           </span>
         )}
       </div>
+
+      <p className="text-xs text-slate-500 dark:text-slate-400">
+        Each 30-day extension: ${fee.toFixed(2)}{" "}
+        {feeIsHalf ? "(half of the staging amount)" : "(set fee)"}
+      </p>
 
       {extensions.length > 0 && (
         <>
@@ -109,7 +129,7 @@ export default function ExtensionSection({
       <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
         <ManualExtensionForm
           stageId={stageId}
-          defaultAmount={Math.round(stageAmount * 0.5)}
+          defaultAmount={fee}
           defaultNewDestageDate={defaultNewDestageDate}
         />
       </div>

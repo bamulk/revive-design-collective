@@ -10,6 +10,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { ARRIVAL_FEE_CLAUSE } from "./arrival-fees";
 import { sanitizePdfText } from "./pdf-text";
 import { normalizeStageLength } from "./stage-length";
+import { extensionPricePhrase } from "./extension-fee";
 
 export type ContractLineItem = {
   label: string;
@@ -45,6 +46,12 @@ export type ContractInput = {
   /** The stage's "Note for the client". Printed as a Notes section
    *  between the total and the Terms. Never the internal staff notes. */
   clientNote?: string | null;
+  /** The fee for each 30-day extension (extensionFee() of the stage).
+   *  When absent, half of `amount` is used. */
+  extensionFee?: number;
+  /** True when that fee is the standard half of the staging amount;
+   *  false for a fee the admin set. Defaults to true. */
+  extensionIsHalf?: boolean;
 };
 
 function fmtDate(iso: string | null): string {
@@ -67,7 +74,9 @@ function fmtMoney(n: number): string {
  * actual values. Supported variables:
  *
  *   {{amount}}             — original invoice total ($X,XXX.XX)
- *   {{extension_amount}}   — 50% of amount (the renewal fee)
+ *   {{extension_amount}}   — the fee for each 30-day extension
+ *   {{extension_price}}    — that fee in words: "50% of the original
+ *                            staging fee ($X)" or, for a set fee, "$X"
  *   {{stage_date}}         — long-form stage date
  *   {{destage_date}}       — long-form destage date
  *   {{client_name}}        — client's name
@@ -82,14 +91,26 @@ export function renderTermBody(
   body: string,
   input: Pick<
     ContractInput,
-    "amount" | "stageDate" | "destageDate" | "clientName" | "propertyAddress" | "stageLengthDays"
+    | "amount"
+    | "stageDate"
+    | "destageDate"
+    | "clientName"
+    | "propertyAddress"
+    | "stageLengthDays"
+    | "extensionFee"
+    | "extensionIsHalf"
   >,
 ): string {
   const baseAmount = Number(input.amount ?? 0);
-  const extensionAmount = Math.round(baseAmount * 50) / 100;
+  const extensionAmount =
+    input.extensionFee != null && Number.isFinite(input.extensionFee)
+      ? Math.round(input.extensionFee * 100) / 100
+      : Math.round(baseAmount * 50) / 100;
+  const extensionIsHalf = input.extensionIsHalf ?? true;
   const map: Record<string, string> = {
     "{{amount}}": fmtMoney(baseAmount),
     "{{extension_amount}}": fmtMoney(extensionAmount),
+    "{{extension_price}}": extensionPricePhrase(extensionAmount, extensionIsHalf),
     "{{stage_date}}": fmtDate(input.stageDate ?? null),
     "{{destage_date}}": fmtDate(input.destageDate ?? null),
     "{{client_name}}": input.clientName || "",
@@ -97,7 +118,7 @@ export function renderTermBody(
     "{{rental_period}}": `${normalizeStageLength(input.stageLengthDays ?? 60)} days`,
   };
   return body.replace(
-    /\{\{(amount|extension_amount|stage_date|destage_date|client_name|property_address|rental_period)\}\}/g,
+    /\{\{(amount|extension_amount|extension_price|stage_date|destage_date|client_name|property_address|rental_period)\}\}/g,
     (m) => map[m] ?? m,
   );
 }
