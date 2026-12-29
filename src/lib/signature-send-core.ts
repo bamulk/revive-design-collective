@@ -4,10 +4,21 @@
 //   - the anonymous estimate-accept flow (service-role admin client).
 //
 // Throws on any error so callers can decide whether to surface it.
+//
+// A stage has ONE signature request at a time. Once a new one is saved
+// on the stage, the one it replaced is cancelled at SignatureAPI, so the
+// links in older emails stop working. A cancel that fails is logged and
+// does not fail the send. A new request that cannot be saved is
+// cancelled at once (its signature would never register) and the send
+// fails, leaving the earlier request exactly as it was.
+//
+// A SIGNED agreement is never replaced unless the caller says so
+// (replaceSigned): only staff's "Send updated agreement" does.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { normalizeStageLength } from "@/lib/stage-length";
-import { createEnvelope } from "./signature";
+import { cancelEnvelope, createEnvelope } from "./signature";
+import { stageIsSigned } from "./signature-status";
 import { buildStagePricing } from "@/lib/stage-pricing";
 import { stagedRoomsSummary } from "@/lib/staged-rooms";
 import { generateContractPdf } from "./contract-pdf";
@@ -19,18 +30,37 @@ import {
   type ContractTerm,
 } from "./contract-template";
 
+export type SendSignatureOptions = {
+  /** Replace an agreement that is already signed. Only staff's "Send
+   *  updated agreement" passes this. */
+  replaceSigned?: boolean;
+};
+
+export const ALREADY_SIGNED_MESSAGE =
+  "This agreement is already signed, so it was not replaced. To send a new one anyway, use Send updated agreement.";
+
 export async function sendSignatureFromStage(
   supabase: SupabaseClient,
-  stageId: string
+  stageId: string,
+  opts: SendSignatureOptions = {}
 ): Promise<void> {
   const { data: stage } = await supabase
     .from("stages")
     .select(
-      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, signature_envelope_id, client:clients(id, name, email, address)"
+      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, signature_envelope_id, signature_status, signature_completed_at, client:clients(id, name, email, address)"
     )
     .eq("id", stageId)
     .single();
   if (!stage) throw new Error("Stage not found");
+  if (!opts.replaceSigned && stageIsSigned(stage)) {
+    throw new Error(ALREADY_SIGNED_MESSAGE);
+  }
+  // The request already out for this stage, if any. Noted now: the row
+  // stops saying once the new envelope is saved on it.
+  const previousEnvelopeId: string | null =
+    typeof stage.signature_envelope_id === "string" && stage.signature_envelope_id
+      ? stage.signature_envelope_id
+      : null;
   // The PostgREST FK alias can come back as either a single row or an
   // array depending on the query shape — handle both.
   const client = Array.isArray(stage.client) ? stage.client[0] : stage.client;
@@ -157,7 +187,7 @@ export async function sendSignatureFromStage(
       : {}),
   });
 
-  await supabase
+  const { error: saveErr } = await supabase
     .from("stages")
     .update({
       signature_envelope_id: envelope.id,
@@ -170,4 +200,45 @@ export async function sendSignatureFromStage(
       agreement_fee_initials: true,
     })
     .eq("id", stage.id);
+  if (saveErr) {
+    // Nothing on the stage points at the new envelope, so a signature on
+    // it would never register. Take it back; the earlier request (if
+    // any) stays the live one.
+    // An envelope created a moment ago is still being prepared, and
+    // SignatureAPI refuses (409) to cancel it until it is in progress, so
+    // a refusal is tried again briefly. Only a real cancel counts here.
+    let undone = await cancelEnvelope(envelope.id, "Could not be saved in the app");
+    for (let i = 0; i < 2 && undone === "not_open"; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      undone = await cancelEnvelope(envelope.id, "Could not be saved in the app");
+    }
+    console.error(
+      "[sendSignatureFromStage] could not save the new envelope:",
+      stage.id,
+      envelope.id,
+      saveErr.message,
+      "cancel:",
+      undone,
+    );
+    throw new Error(
+      undone !== "canceled"
+        ? `The agreement was emailed but the app could not save it (${saveErr.message}), and it could not be withdrawn. Tell the signer to ignore that email, then send again.`
+        : `The agreement could not be saved (${saveErr.message}), so it was withdrawn. Nothing changed; try again.`
+    );
+  }
+
+  // The new request is saved: the one it replaced must not stay signable.
+  if (previousEnvelopeId && previousEnvelopeId !== envelope.id) {
+    const cancelled = await cancelEnvelope(
+      previousEnvelopeId,
+      "Replaced by an updated agreement",
+    );
+    if (cancelled === "failed") {
+      console.error(
+        "[sendSignatureFromStage] the earlier signature request may still be open:",
+        stage.id,
+        previousEnvelopeId,
+      );
+    }
+  }
 }

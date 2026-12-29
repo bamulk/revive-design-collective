@@ -7,6 +7,36 @@
 
 const BASE_URL = "https://api.signatureapi.com/v1";
 
+/** Longest a SignatureAPI call may take before it is given up on. */
+const REQUEST_TIMEOUT_MS = 15_000;
+/** Longer for calls that move a document (creating an envelope, where
+ *  SignatureAPI fetches our PDF, and downloading the signed PDF). */
+const TRANSFER_TIMEOUT_MS = 30_000;
+
+/**
+ * fetch with a time limit. A call that runs out of time throws an error
+ * that says so in plain words, instead of hanging the server action
+ * until the platform kills it.
+ */
+async function timedFetch(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  what: string,
+): Promise<Response> {
+  try {
+    return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  } catch (e) {
+    const name = (e as Error)?.name;
+    if (name === "TimeoutError" || name === "AbortError") {
+      throw new Error(
+        `SignatureAPI did not answer within ${Math.round(timeoutMs / 1000)} seconds (${what}). Nothing was changed here; try again in a minute.`,
+      );
+    }
+    throw e;
+  }
+}
+
 /** How tall (and wide: they are square) an initials box is. SignatureAPI
  *  accepts 20 to 60. */
 const INITIALS_HEIGHT_PT = 24;
@@ -186,14 +216,19 @@ export async function createEnvelope(
     ...(recipients.length > 1 ? { routing: "parallel" } : {}),
   };
 
-  const res = await fetch(`${BASE_URL}/envelopes`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-API-Key": apiKey,
+  const res = await timedFetch(
+    `${BASE_URL}/envelopes`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-Key": apiKey,
+      },
+      body: JSON.stringify(body),
     },
-    body: JSON.stringify(body),
-  });
+    TRANSFER_TIMEOUT_MS,
+    "sending the agreement",
+  );
 
   if (!res.ok) {
     const text = await res.text();
@@ -214,10 +249,12 @@ export async function resendRecipient(recipientId: string): Promise<void> {
   const apiKey = process.env.SIGNATURE_API_KEY;
   if (!apiKey) throw new Error("SIGNATURE_API_KEY not configured");
 
-  const res = await fetch(`${BASE_URL}/recipients/${recipientId}/resend`, {
-    method: "POST",
-    headers: { "X-API-Key": apiKey },
-  });
+  const res = await timedFetch(
+    `${BASE_URL}/recipients/${recipientId}/resend`,
+    { method: "POST", headers: { "X-API-Key": apiKey } },
+    REQUEST_TIMEOUT_MS,
+    "resending the signing email",
+  );
   if (!res.ok) {
     throw new Error(`SignatureAPI resend ${res.status}: ${await res.text()}`);
   }
@@ -227,13 +264,78 @@ export async function getEnvelope(envelopeId: string): Promise<EnvelopeResponse>
   const apiKey = process.env.SIGNATURE_API_KEY;
   if (!apiKey) throw new Error("SIGNATURE_API_KEY not configured");
 
-  const res = await fetch(`${BASE_URL}/envelopes/${envelopeId}`, {
-    headers: { "X-API-Key": apiKey },
-  });
+  const res = await timedFetch(
+    `${BASE_URL}/envelopes/${envelopeId}`,
+    { headers: { "X-API-Key": apiKey } },
+    REQUEST_TIMEOUT_MS,
+    "reading the agreement's status",
+  );
   if (!res.ok) {
     throw new Error(`SignatureAPI GET ${res.status}: ${await res.text()}`);
   }
   return (await res.json()) as EnvelopeResponse;
+}
+
+/**
+ * How a cancel ended:
+ *   - "canceled": SignatureAPI cancelled the envelope.
+ *   - "not_open": SignatureAPI answered 404 or 409: the envelope is not
+ *     in progress (already signed, cancelled, failed or unknown), so
+ *     nobody can sign it anyway. Harmless.
+ *   - "failed":   any other answer, no answer, or not configured. The
+ *     envelope may still be signable.
+ */
+export type CancelEnvelopeResult = "canceled" | "not_open" | "failed";
+
+/**
+ * Cancels an envelope so its recipients can no longer sign it from the
+ * emails they already hold. SignatureAPI only cancels an envelope that
+ * is in progress; a cancelled envelope cannot be reopened. `reason` is
+ * kept in SignatureAPI's records (at most 2000 characters) and is not
+ * shown to recipients.
+ *
+ * Never throws: it always follows something that already succeeded.
+ * Only the status code is logged, never the body (it can carry the
+ * recipients' names and emails).
+ */
+export async function cancelEnvelope(
+  envelopeId: string,
+  reason?: string
+): Promise<CancelEnvelopeResult> {
+  const apiKey = process.env.SIGNATURE_API_KEY;
+  if (!apiKey) {
+    console.warn("cancelEnvelope: SIGNATURE_API_KEY not configured");
+    return "failed";
+  }
+  try {
+    const res = await timedFetch(
+      `${BASE_URL}/envelopes/${envelopeId}/cancel`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-API-Key": apiKey,
+        },
+        body: JSON.stringify(reason ? { reason: reason.slice(0, 2000) } : {}),
+      },
+      REQUEST_TIMEOUT_MS,
+      "cancelling the earlier agreement",
+    );
+    if (res.ok) return "canceled";
+    if (res.status === 404 || res.status === 409) {
+      console.log("cancelEnvelope: not in progress", envelopeId, res.status);
+      return "not_open";
+    }
+    console.warn("cancelEnvelope: refused", envelopeId, res.status);
+    return "failed";
+  } catch (e) {
+    console.warn(
+      "cancelEnvelope: request failed",
+      envelopeId,
+      (e as Error)?.message || "unknown error"
+    );
+    return "failed";
+  }
 }
 
 /**
@@ -256,9 +358,11 @@ export async function downloadSignedPdf(
   if (!apiKey) throw new Error("SIGNATURE_API_KEY not configured");
 
   // 1. List deliverables for this envelope.
-  const listRes = await fetch(
+  const listRes = await timedFetch(
     `${BASE_URL}/envelopes/${envelopeId}/deliverables`,
-    { headers: { "X-API-Key": apiKey } }
+    { headers: { "X-API-Key": apiKey } },
+    REQUEST_TIMEOUT_MS,
+    "listing the signed PDF",
   );
   if (!listRes.ok) {
     console.warn(
@@ -284,9 +388,12 @@ export async function downloadSignedPdf(
   // 2. Resolve the download URL.
   let downloadUrl: string | null = candidate.url ?? null;
   if (!downloadUrl) {
-    const detRes = await fetch(`${BASE_URL}/deliverables/${candidate.id}`, {
-      headers: { "X-API-Key": apiKey },
-    });
+    const detRes = await timedFetch(
+      `${BASE_URL}/deliverables/${candidate.id}`,
+      { headers: { "X-API-Key": apiKey } },
+      REQUEST_TIMEOUT_MS,
+      "finding the signed PDF",
+    );
     if (!detRes.ok) return null;
     const det = (await detRes.json()) as { url?: string | null };
     downloadUrl = det.url ?? null;
@@ -294,7 +401,12 @@ export async function downloadSignedPdf(
   if (!downloadUrl) return null;
 
   // 3. Fetch the actual PDF bytes from the (usually pre-signed) URL.
-  const pdfRes = await fetch(downloadUrl);
+  const pdfRes = await timedFetch(
+    downloadUrl,
+    {},
+    TRANSFER_TIMEOUT_MS,
+    "downloading the signed PDF",
+  );
   if (!pdfRes.ok) {
     console.warn(
       "downloadSignedPdf: PDF fetch",

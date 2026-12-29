@@ -304,3 +304,56 @@ export async function notifyArrivalIssue(opts: {
     tag: `arrival-issue-${opts.stageId}`,
   });
 }
+
+/**
+ * Push every admin when the agent chose who signs on their handoff link
+ * but the agreement did not go out (the send failed, or signing is not
+ * set up). The agent is told the team will send it, so someone must.
+ */
+export async function notifyAgreementNotSent(opts: {
+  stageId: string;
+  address: string;
+  /** Who the agent chose, in words: "the agent, Jane Doe" or "the seller, Sam Lee". */
+  chosen: string;
+  reason: string;
+}): Promise<void> {
+  if (!isPushConfigured()) return;
+  const adminUserIds = await getAdminUserIds();
+  if (adminUserIds.length === 0) return;
+  await sendPushToUsers(adminUserIds, {
+    title: `${APP_NAME} — agreement not sent`,
+    body: `${opts.address}: the agent chose ${opts.chosen} to sign, but the agreement did not go out (${opts.reason}). Send it from the stage page.`,
+    url: `/stages/${opts.stageId}`,
+    tag: `agreement-not-sent-${opts.stageId}`,
+  });
+}
+
+/**
+ * Push every admin when a signer declines the agreement or the signing
+ * email to one of them bounces. Called once per webhook event.
+ */
+export async function notifySignatureProblem(opts: {
+  stageId: string;
+  address: string;
+  kind: "declined" | "bounced";
+  /** "Jane Doe <jane@example.com>", or "a signer" when the event did not say. */
+  who: string;
+  /** Distinguishes events on one stage, so two problems are two notes. */
+  eventKey: string;
+}): Promise<void> {
+  if (!isPushConfigured()) return;
+  const adminUserIds = await getAdminUserIds();
+  if (adminUserIds.length === 0) return;
+  await sendPushToUsers(adminUserIds, {
+    title:
+      opts.kind === "declined"
+        ? `${APP_NAME} — agreement declined`
+        : `${APP_NAME} — agreement not delivered`,
+    body:
+      opts.kind === "declined"
+        ? `${opts.address}: ${opts.who} declined to sign the agreement.`
+        : `${opts.address}: the signing email to ${opts.who} bounced. Fix the address and send the agreement again.`,
+    url: `/stages/${opts.stageId}`,
+    tag: `signature-problem-${opts.stageId}-${opts.eventKey}`,
+  });
+}
