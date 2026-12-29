@@ -18,8 +18,8 @@ const VALID_TEAMS: TeamKey[] = ["grey", "white", "little"];
  * (destage_team, destage_stager_ids) so the same house can have a
  * different crew for staging vs destaging.
  *
- * Passing `null` for team clears the assignment (and the stager list
- * along with it — a job with no team can't have stagers either).
+ * `team` may be `null` (no team): both callers always send null since
+ * crew colours were removed. The stagers given are saved either way.
  *
  * After a successful update, fires a best-effort push/SMS to any
  * newly-added stager via notifyStagerAssignment.
@@ -60,7 +60,15 @@ export async function assignTeamAction(input: {
     ? ((prev as any)[stagerCol] as string[])
     : [];
 
-  const nextStagerIds = team === null ? [] : stagerIds;
+  // Saved whatever the team: callers send team null, so tying the list to
+  // a team wiped the crew on every save.
+  const nextStagerIds = Array.from(
+    new Set(
+      (Array.isArray(stagerIds) ? stagerIds : []).filter(
+        (x): x is string => typeof x === "string" && x.length > 0,
+      ),
+    ),
+  );
   const { error } = await supabase
     .from("stages")
     .update({

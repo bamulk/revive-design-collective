@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   Camera,
   CloudUpload,
@@ -74,6 +74,11 @@ export default function StagePhotoUploader({
   kind?: "listing" | "condition";
 }) {
   const [items, setItems] = useState<Item[]>([]);
+  // Per-instance ids: the stage page renders two uploaders (listing and
+  // condition), and fixed ids sent condition picks to the listing input.
+  const inputId = useId();
+  const libraryInputId = `${inputId}-library`;
+  const cameraInputId = `${inputId}-camera`;
 
   const videoEnabled = !!(videoAction && stageId);
   const accept = videoEnabled
@@ -298,14 +303,14 @@ export default function StagePhotoUploader({
       <div className="flex flex-wrap items-center gap-2">
         {/* Photo / video library / multi-select */}
         <label
-          htmlFor="stage_photo_library"
+          htmlFor={libraryInputId}
           className="text-sm bg-slate-900 text-white rounded-md px-3 py-2 cursor-pointer hover:bg-slate-800 inline-flex items-center gap-2"
         >
           <ImageIcon size={14} />
           {videoEnabled ? "Add photos or video" : "Add photos"}
         </label>
         <input
-          id="stage_photo_library"
+          id={libraryInputId}
           type="file"
           accept={accept}
           multiple
@@ -315,14 +320,14 @@ export default function StagePhotoUploader({
 
         {/* Camera shortcut (photos only) */}
         <label
-          htmlFor="stage_photo_camera"
+          htmlFor={cameraInputId}
           className="text-sm bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-200 rounded-md px-3 py-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-900 inline-flex items-center gap-2"
         >
           <Camera size={14} />
           Take photo
         </label>
         <input
-          id="stage_photo_camera"
+          id={cameraInputId}
           type="file"
           accept="image/*"
           capture="environment"
