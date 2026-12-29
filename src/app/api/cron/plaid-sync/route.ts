@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cronAuthFailure } from "@/lib/cron-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { syncPlaidItem } from "@/lib/plaid";
 
@@ -13,13 +14,8 @@ import { syncPlaidItem } from "@/lib/plaid";
 export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
-  const expected = process.env.CRON_SECRET;
-  if (expected) {
-    const auth = req.headers.get("authorization") ?? "";
-    if (auth !== `Bearer ${expected}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-  }
+  const denied = cronAuthFailure(req, "plaid-sync");
+  if (denied) return denied;
 
   const admin = createAdminClient();
   const { data: items, error } = await admin

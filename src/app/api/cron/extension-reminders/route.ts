@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cronAuthFailure } from "@/lib/cron-auth";
 import { stageRecipient } from "@/lib/stage-recipient";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
@@ -19,13 +20,8 @@ const APP_NAME = "Revive Design Collective";
 export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
-  const expected = process.env.CRON_SECRET;
-  if (expected) {
-    const auth = req.headers.get("authorization") ?? "";
-    if (auth !== `Bearer ${expected}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-  }
+  const denied = cronAuthFailure(req, "extension-reminders");
+  if (denied) return denied;
 
   if (!isEmailConfigured()) {
     return NextResponse.json(
