@@ -36,7 +36,7 @@ import {
   type SelectedAddOn,
 } from "@/lib/pricing";
 import { requireAdmin } from "@/lib/require-admin";
-import { addDaysISO, formatMDY } from "@/lib/time";
+import { addDaysISO, formatMDY, todayPacificISO } from "@/lib/time";
 import { isTeamRole, requireTeamMember } from "@/lib/permissions";
 import { notifyStatusChange } from "@/lib/notify";
 import {
@@ -1283,7 +1283,7 @@ export async function generateInvoiceAction(
 }
 
 export type SendInvoiceResult =
-  | { ok: true; messageId: string }
+  | { ok: true; messageId: string; warning?: string }
   | { ok: false; error: string };
 
 /**
@@ -1316,7 +1316,7 @@ export async function sendInvoiceEmailAction(
     const r = await sendInvoiceEmailFor(supabase, stageId);
     revalidatePath(`/stages/${stageId}`);
     if (!r.ok) return { ok: false, error: r.error };
-    return { ok: true, messageId: r.messageId };
+    return { ok: true, messageId: r.messageId, ...(r.warning ? { warning: r.warning } : {}) };
   } catch (e: any) {
     console.error("sendInvoiceEmailAction failed:", e);
     return { ok: false, error: e?.message || "Send failed" };
@@ -1359,17 +1359,21 @@ export async function markPaidAction(
     } = await supabase.auth.getUser();
     if (!user) throw new Error("Not signed in");
 
-    const { data: stage } = await supabase
+    const { data: stage, error: stageErr } = await supabase
       .from("stages")
       .select("amount, paid_at")
       .eq("id", stageId)
       .single();
+    if (stageErr && stageErr.code !== "PGRST116") throw new Error(stageErr.message);
     if (!stage) throw new Error("Stage not found");
 
-    const { data: prior } = await supabase
+    // A failed read must stop here: treating it as "nothing paid yet"
+    // would record a second full payment.
+    const { data: prior, error: priorErr } = await supabase
       .from("stage_payments")
-      .select("amount")
+      .select("id, amount")
       .eq("stage_id", stageId);
+    if (priorErr) throw new Error(`Couldn't read payments: ${priorErr.message}`);
     const paidSoFar = (prior ?? []).reduce(
       (sum, p: any) => sum + Number(p.amount || 0),
       0,
@@ -1383,7 +1387,43 @@ export async function markPaidAction(
     const paidAtRaw = String(formData.get("paid_at") || "").trim();
     const paidAt = /^\d{4}-\d{2}-\d{2}$/.test(paidAtRaw)
       ? paidAtRaw
-      : new Date().toISOString().slice(0, 10);
+      : todayPacificISO();
+
+    // "Edit payment" on a paid invoice: change the date / method of the
+    // payment that paid it.
+    if (formData.get("edit") === "1" && stage.paid_at) {
+      const rows = prior ?? [];
+      if (rows.length > 1) {
+        return {
+          ok: false,
+          error: `This stage was paid in ${rows.length} payments. To change one, delete it in the Payments list below and record it again with the right date or method.`,
+        };
+      }
+      if (rows.length === 1) {
+        // The ledger trigger re-stamps stages.paid_at from this date.
+        const { error } = await supabase
+          .from("stage_payments")
+          .update({ paid_at: paidAt, method })
+          .eq("id", (rows[0] as any).id);
+        if (error) throw new Error(error.message);
+        const { error: mErr } = await supabase
+          .from("stages")
+          .update({ payment_method: method })
+          .eq("id", stageId);
+        if (mErr) throw new Error(mErr.message);
+      } else {
+        // Marked paid with no ledger row (a $0 stage, or a legacy one).
+        const { error } = await supabase
+          .from("stages")
+          .update({ paid_at: paidAt, payment_method: method })
+          .eq("id", stageId);
+        if (error) throw new Error(error.message);
+      }
+      revalidatePath(`/stages/${stageId}`);
+      revalidatePath("/");
+      revalidatePath("/finance");
+      return { ok: true };
+    }
 
     if (outstanding <= 0) {
       // Nothing to add to the payments ledger — either already paid in
@@ -1399,10 +1439,16 @@ export async function markPaidAction(
           .update({ paid_at: paidAt, payment_method: method })
           .eq("id", stageId);
         if (error) throw new Error(error.message);
-        await logActivity(supabase, {
-          kind: "payment_recorded",
-          stageId,
-          details: { amount: 0, method, paid_at: paidAt, via: "mark_paid" },
+        after(async () => {
+          try {
+            await logActivity(supabase, {
+              kind: "payment_recorded",
+              stageId,
+              details: { amount: 0, method, paid_at: paidAt, via: "mark_paid" },
+            });
+          } catch (e) {
+            console.error("[markPaidAction logActivity]", e);
+          }
         });
         revalidatePath(`/stages/${stageId}`);
         revalidatePath("/");
@@ -1420,10 +1466,16 @@ export async function markPaidAction(
     });
     if (error) throw new Error(error.message);
 
-    await logActivity(supabase, {
-      kind: "payment_recorded",
-      stageId,
-      details: { amount: outstanding, method, paid_at: paidAt, via: "mark_paid" },
+    after(async () => {
+      try {
+        await logActivity(supabase, {
+          kind: "payment_recorded",
+          stageId,
+          details: { amount: outstanding, method, paid_at: paidAt, via: "mark_paid" },
+        });
+      } catch (e) {
+        console.error("[markPaidAction logActivity]", e);
+      }
     });
 
     revalidatePath(`/stages/${stageId}`);
@@ -1437,8 +1489,10 @@ export async function markPaidAction(
 
 /**
  * "Unmark paid." Removes EVERY payment on the stage so it reverts to
- * unpaid (the trigger nullifies paid_at). Use per-payment delete from
- * the payments ledger to undo a single partial payment instead.
+ * unpaid (the trigger nullifies paid_at), and clears paid_at directly
+ * too — a stage marked paid with no ledger rows ($0 or legacy) has no
+ * trigger to do it. Use per-payment delete from the payments ledger to
+ * undo a single partial payment instead.
  */
 export async function unmarkPaidAction(stageId: string): Promise<MarkPaidResult> {
   try {
@@ -1449,6 +1503,11 @@ export async function unmarkPaidAction(stageId: string): Promise<MarkPaidResult>
       .delete()
       .eq("stage_id", stageId);
     if (error) throw new Error(error.message);
+    const { error: clearErr } = await supabase
+      .from("stages")
+      .update({ paid_at: null })
+      .eq("id", stageId);
+    if (clearErr) throw new Error(clearErr.message);
     revalidatePath(`/stages/${stageId}`);
     revalidatePath("/");
     return { ok: true };
@@ -1480,7 +1539,7 @@ export async function recordStagePaymentAction(
     const paidAtRaw = String(formData.get("paid_at") || "").trim();
     const paidAt = /^\d{4}-\d{2}-\d{2}$/.test(paidAtRaw)
       ? paidAtRaw
-      : new Date().toISOString().slice(0, 10);
+      : todayPacificISO();
     const methodRaw = String(formData.get("method") || "").toLowerCase();
     const allowed = ["check", "cash", "zelle", "card", "other"];
     const method = allowed.includes(methodRaw) ? methodRaw : null;
@@ -1496,10 +1555,16 @@ export async function recordStagePaymentAction(
     });
     if (error) throw new Error(error.message);
 
-    await logActivity(supabase, {
-      kind: "payment_recorded",
-      stageId,
-      details: { amount, method, paid_at: paidAt },
+    after(async () => {
+      try {
+        await logActivity(supabase, {
+          kind: "payment_recorded",
+          stageId,
+          details: { amount, method, paid_at: paidAt },
+        });
+      } catch (e) {
+        console.error("[recordStagePaymentAction logActivity]", e);
+      }
     });
 
     revalidatePath(`/stages/${stageId}`);
@@ -2125,6 +2190,15 @@ export async function batchSendMissingInvoicesAction(): Promise<BatchSendResult>
     const failed: Array<{ address: string; error: string }> = [];
     for (const r of eligible.slice(0, CHUNK)) {
       const res = await sendInvoiceEmailFor(supabase, r.id);
+      if (res.ok && res.warning) {
+        // Emailed but not recorded: it would still look unsent and the
+        // next chunk would email it again. Stop and say so.
+        revalidatePath("/");
+        return {
+          ok: false,
+          error: `${r.address}: ${res.warning} Stopped after ${sent + 1} sent so nothing goes out twice.`,
+        };
+      }
       if (res.ok) {
         sent += 1;
       } else {

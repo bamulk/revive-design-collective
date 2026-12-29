@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { Trash2, Plus, CheckCircle2, Loader2 } from "lucide-react";
-import { formatMDY } from "@/lib/time";
+import { formatMDY, todayPacificISO } from "@/lib/time";
 import {
   recordStagePaymentAction,
   deleteStagePaymentAction,
@@ -130,7 +130,7 @@ function RecordPaymentForm({
 }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [today] = useState(() => new Date().toISOString().slice(0, 10));
+  const [today] = useState(() => todayPacificISO());
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();

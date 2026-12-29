@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Plus, X, Loader2, CalendarPlus } from "lucide-react";
+import { todayPacificISO } from "@/lib/time";
 import {
   createCalendarEventAction,
   deleteCalendarEventAction,
@@ -30,7 +31,7 @@ export default function CalendarEventsAdmin({
 
   // Past entries stay on the calendar but clutter this list — show
   // today onward.
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayPacificISO();
   const upcoming = events
     .filter((e) => (e.end_date ?? e.event_date) >= today)
     .slice(0, 12);

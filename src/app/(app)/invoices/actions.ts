@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/require-admin";
 import { logActivity } from "@/lib/activity-log";
 import { invoiceNumberFor } from "@/lib/invoice-pdf";
+import { todayPacificISO } from "@/lib/time";
 import {
   DEFAULT_INVOICE_PAYMENT_TERMS,
   invoiceTotal,
@@ -102,7 +103,7 @@ function parseBody(fd: FormData) {
   if (total <= 0) throw new Error("The invoice total must be more than $0.");
   const title = str(fd, "title", 200);
   if (!title) throw new Error("Give the invoice a title (e.g. Cleaning fee).");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayPacificISO();
   return {
     title,
     reference: str(fd, "reference", 300) || null,
@@ -232,7 +233,7 @@ export async function recordInvoicePaymentAction(
       return { ok: false, error: "Enter a positive amount." };
     }
     const paidAt =
-      dateOrNull(str(formData, "paid_at", 10)) ?? new Date().toISOString().slice(0, 10);
+      dateOrNull(str(formData, "paid_at", 10)) ?? todayPacificISO();
     const methodRaw = str(formData, "method", 20).toLowerCase();
     const allowed = ["check", "cash", "zelle", "card", "other"];
     const method = allowed.includes(methodRaw) ? methodRaw : null;

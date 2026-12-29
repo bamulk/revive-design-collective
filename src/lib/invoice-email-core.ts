@@ -8,8 +8,11 @@
  *
  *   sendInvoiceEmailFor(supabase, stageId)
  *     - Loads the stage + client
- *     - Generates the PDF if one isn't on file yet
- *     - Sends the email via Resend, BCC'd to all active admins
+ *     - Rebuilds the PDF from the stage as it is now (same invoice
+ *       number + date), so a resend after a price change never
+ *       delivers the old PDF
+ *     - Sends the email via Resend, BCC'd to all active admins; the
+ *       email states the total, what's been paid, and the balance due
  *     - Stamps invoice_sent_at
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -27,7 +30,14 @@ function escapeHtml(s: string): string {
 }
 
 export type InvoiceEmailResult =
-  | { ok: true; messageId: string; pdfUrl: string }
+  | {
+      ok: true;
+      messageId: string;
+      pdfUrl: string;
+      /** The email went out but recording it failed — show this; do
+       *  NOT send again (the client already has it). */
+      warning?: string;
+    }
   | { ok: false; error: string };
 
 export async function sendInvoiceEmailFor(
@@ -77,12 +87,25 @@ export async function sendInvoiceEmailFor(
       };
     }
 
-    // Make sure a PDF exists.
-    let pdfUrl = stage.invoice_pdf_url as string | null;
-    if (!pdfUrl) {
-      const { url } = await generateInvoiceFor(supabase, stageId);
-      pdfUrl = url;
-    }
+    // Rebuild the PDF from the stage as it is now. It keeps the same
+    // invoice number and date (see generateInvoiceFor), so a resend
+    // after a price change carries the new price, not the old file. If
+    // this fails nothing is sent: better no email than a stale invoice.
+    const { url: pdfUrl } = await generateInvoiceFor(supabase, stageId);
+
+    // Deposits already received: the email states the balance left.
+    const { data: payments, error: payErr } = await supabase
+      .from("stage_payments")
+      .select("amount")
+      .eq("stage_id", stageId);
+    if (payErr) throw new Error(`Couldn't read payments: ${payErr.message}`);
+    const totalNum = Number(stage.amount ?? 0);
+    const paidNum =
+      Math.round(
+        (payments ?? []).reduce((sum, p: any) => sum + Number(p.amount || 0), 0) *
+          100,
+      ) / 100;
+    const balanceNum = Math.max(Math.round((totalNum - paidNum) * 100) / 100, 0);
 
     // BCC every admin so they get a copy. Resend's bcc field accepts
     // an array. We use BCC (not CC) so the client doesn't see other
@@ -96,7 +119,19 @@ export async function sendInvoiceEmailFor(
       .filter((e: string | null) => !!e && e !== recipientEmail)
       .slice(0, 50); // Resend limit guardrail
 
-    const total = Number(stage.amount).toFixed(2);
+    const total = totalNum.toFixed(2);
+    const paid = paidNum.toFixed(2);
+    const balance = balanceNum.toFixed(2);
+    const amountsText =
+      paidNum > 0
+        ? `Total: $${total}\nPaid: $${paid}\nBalance due: $${balance}`
+        : `Total: $${total}`;
+    const amountsHtml =
+      paidNum > 0
+        ? `<p style="margin:0;">Total: $${escapeHtml(total)}</p>
+          <p style="margin:0;">Paid: $${escapeHtml(paid)}</p>
+          <p style="margin:0;"><strong>Balance due: $${escapeHtml(balance)}</strong></p>`
+        : `<p><strong>Total: $${escapeHtml(total)}</strong></p>`;
     // "Note for the client" from the stage form. Never stages.notes,
     // which is the team's internal note.
     const clientNote =
@@ -108,7 +143,7 @@ export async function sendInvoiceEmailFor(
     const text =
       `Hi ${greeting},\n\nThanks for choosing Revive Design Collective. ` +
       `Your invoice for ${stage.address} is attached as a PDF:\n\n${pdfUrl}\n\n` +
-      `Total: $${total}` +
+      amountsText +
       (clientNote ? `\n\nNote: ${clientNote}` : "") +
       "\n\nPayment by check / cash / Zelle — details on the invoice." +
       `\n\nReach out if you have any questions.\n\nRevive Design Collective`;
@@ -127,9 +162,7 @@ export async function sendInvoiceEmailFor(
             </td>
           </tr>
         </table>
-        <p>
-          <strong>Total: $${escapeHtml(total)}</strong>
-        </p>
+        ${amountsHtml}
         ${
           clientNote
             ? `<div style="border-left:3px solid #7c8b76; padding:2px 0 2px 12px; margin:16px 0; font-size:14px; color:#334155; white-space:pre-line;"><strong>Note:</strong> ${escapeHtml(clientNote)}</div>`
@@ -168,12 +201,29 @@ export async function sendInvoiceEmailFor(
       html,
     });
 
-    await supabase
-      .from("stages")
-      .update({ invoice_sent_at: new Date().toISOString() })
-      .eq("id", stageId);
+    // The email is out. A failed stamp must not read as "not sent"
+    // (a retry would email the client twice), so try once more, then
+    // report it as a warning on a successful send.
+    const sentAt = new Date().toISOString();
+    let stampErr = (
+      await supabase.from("stages").update({ invoice_sent_at: sentAt }).eq("id", stageId)
+    ).error;
+    if (stampErr) {
+      stampErr = (
+        await supabase.from("stages").update({ invoice_sent_at: sentAt }).eq("id", stageId)
+      ).error;
+    }
+    if (stampErr) {
+      console.error("[invoice-email] sent but invoice_sent_at not saved:", stampErr);
+      return {
+        ok: true,
+        messageId,
+        pdfUrl,
+        warning: `The invoice was emailed, but the app couldn't record it (${stampErr.message}), so it may still show as not sent. Don't send it again.`,
+      };
+    }
 
-    return { ok: true, messageId, pdfUrl: pdfUrl! };
+    return { ok: true, messageId, pdfUrl };
   } catch (e: any) {
     console.error("[invoice-email] failed:", e);
     return { ok: false, error: e?.message || "Send failed" };

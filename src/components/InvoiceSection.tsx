@@ -8,6 +8,7 @@ import {
   unmarkPaidAction,
   sendInvoiceEmailAction,
 } from "@/app/(app)/stages/actions";
+import { todayPacificISO } from "@/lib/time";
 
 type Props = {
   stageId: string;
@@ -61,7 +62,8 @@ export default function InvoiceSection({
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [sendOk, setSendOk] = useState(false);
-  const todayISO = new Date().toISOString().slice(0, 10);
+  const [sendWarning, setSendWarning] = useState<string | null>(null);
+  const todayISO = todayPacificISO();
   // Defaults: when editing an existing payment, prefill with the
   // current method + date so the admin can tweak one field without
   // re-typing the other.
@@ -83,6 +85,7 @@ export default function InvoiceSection({
   function onSend() {
     setError(null);
     setSendOk(false);
+    setSendWarning(null);
     if (
       !confirm(
         `Email this invoice to ${who}? They'll get a link to the PDF.`
@@ -93,6 +96,7 @@ export default function InvoiceSection({
     startTransition(async () => {
       const r = await sendInvoiceEmailAction(stageId);
       if (!r.ok) setError(r.error);
+      else if (r.warning) setSendWarning(r.warning);
       else setSendOk(true);
       setBusy(null);
     });
@@ -104,6 +108,8 @@ export default function InvoiceSection({
     const fd = new FormData();
     fd.set("method", method);
     fd.set("paid_at", paidDate);
+    // Editing a paid invoice changes its payment instead of adding one.
+    if (paidAt) fd.set("edit", "1");
     startTransition(async () => {
       const r = await markPaidAction(stageId, fd);
       if (!r.ok) setError(r.error);
@@ -142,7 +148,7 @@ export default function InvoiceSection({
       <div className="text-sm text-slate-700 dark:text-slate-300 space-y-1">
         {invoiceGeneratedAt && (
           <div className="text-slate-600 dark:text-slate-400">
-            PDF generated {fmt(invoiceGeneratedAt)}
+            Invoice dated {fmt(invoiceGeneratedAt)}
           </div>
         )}
         {invoiceSentAt && (
@@ -211,6 +217,11 @@ export default function InvoiceSection({
           </button>
         )}
       </div>
+      {sendWarning && (
+        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
+          {sendWarning}
+        </p>
+      )}
       {sendOk && (
         <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded p-2">
           Invoice sent to {who}.
