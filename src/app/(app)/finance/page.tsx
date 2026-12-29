@@ -26,7 +26,7 @@ import {
   sumIncome,
 } from "@/lib/finance-income";
 import { addDaysISO, pacificYMD, todayPacificISO } from "@/lib/time";
-import PlaidSection from "./_PlaidSection";
+import PlaidSection, { loadPlaidItems } from "./_PlaidSection";
 
 function categoryTone(
   category: string,
@@ -140,7 +140,7 @@ export default async function FinancePage() {
   // rows in mid-2026 and an unbounded select silently truncated the
   // dashboard + exports. Each query orders by a unique key (id) so
   // pagination is stable.
-  const [paidStages, expenses, stageDateRows, income] =
+  const [paidStages, expenses, stageDateRows, income, { data: plaidItems }] =
     await Promise.all([
       // Stages marked paid — only for "Avg per paid stage" (a price
       // average, not income; income comes from `income` below).
@@ -177,6 +177,8 @@ export default async function FinancePage() {
       // paid arrival fees, standalone-invoice payments). The same rows
       // both CSV exports use — see lib/finance-income.ts.
       fetchIncome(supabase),
+      // Bank connections panel, loaded with the rest.
+      loadPlaidItems(),
     ]);
   const incomeRows = income.rows;
   const paidByStage = ledgerTotals(income.sources.stagePayments);
@@ -964,7 +966,7 @@ export default async function FinancePage() {
       </Card>
 
       {/* Plaid: connect bank + list connected institutions */}
-      <PlaidSection />
+      <PlaidSection items={plaidItems} />
 
       {/* Manual expense entry */}
       <Card className="p-5 space-y-3">

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/require-admin";
+import { getViewer } from "@/lib/session";
 import { formatMDY } from "@/lib/time";
 import RemoveEmployeeButton from "@/components/RemoveEmployeeButton";
 import {
@@ -14,42 +15,40 @@ import {
 export default async function EmployeesPage() {
   await requireAdmin();
   const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const { data: me } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-  if (me?.role !== "admin") {
+  const viewer = await getViewer();
+  if (!viewer.user) redirect("/login");
+  if (!viewer.isAdmin) {
     return <p className="text-slate-600 dark:text-slate-400">Admin only.</p>;
   }
 
-  const { data: employees } = await supabase
-    .from("profiles")
-    .select(
-      "id, full_name, email, role, phone, sms_notifications_enabled, created_at",
-    )
-    .order("created_at", { ascending: true });
-
-  // Pull the auth-side state for each profile so we can show whether
-  // the invite was actually accepted. The admin client lists all
-  // users (paginated 1000 at a time — fine for a small team).
+  // The team list and, for each profile, the auth-side state (whether
+  // the invite was actually accepted) load together. The admin client
+  // lists all users (paginated 1000 at a time — fine for a small team).
   const admin = createAdminClient();
+  const [{ data: employees }, listed] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select(
+        "id, full_name, email, role, phone, sms_notifications_enabled, created_at",
+      )
+      .order("created_at", { ascending: true }),
+    admin.auth.admin.listUsers({ perPage: 1000 }).then(
+      (r) => r,
+      (err: unknown) => {
+        console.error("[employees] listUsers failed:", err);
+        return null;
+      },
+    ),
+  ]);
   const authMap = new Map<
     string,
     { email_confirmed_at: string | null; last_sign_in_at: string | null }
   >();
-  try {
-    const { data: list } = await admin.auth.admin.listUsers({ perPage: 1000 });
-    for (const u of list?.users ?? []) {
-      authMap.set(u.id, {
-        email_confirmed_at: u.email_confirmed_at ?? null,
-        last_sign_in_at: u.last_sign_in_at ?? null,
-      });
-    }
-  } catch (err) {
-    console.error("[employees] listUsers failed:", err);
+  for (const u of listed?.data?.users ?? []) {
+    authMap.set(u.id, {
+      email_confirmed_at: u.email_confirmed_at ?? null,
+      last_sign_in_at: u.last_sign_in_at ?? null,
+    });
   }
 
   return (

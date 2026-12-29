@@ -1,5 +1,6 @@
 import { Card, PageHeader } from "@/components/ui";
 import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import { todayPacificISO, formatMDY, APP_TZ } from "@/lib/time";
 import { getWarehouseCoords } from "@/lib/distance";
 import TodayMap, { type TodayMapPin } from "@/components/TodayMap";
@@ -20,17 +21,6 @@ export const dynamic = "force-dynamic";
  */
 export default async function PlanPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: me } = user
-    ? await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", user.id)
-        .single()
-    : { data: null };
-  const isAdmin = me?.role === "admin";
   const todayISO = todayPacificISO();
 
   // Build the 3-day window in Pacific.
@@ -45,13 +35,16 @@ export default async function PlanPage() {
   const windowStart = days[0];
   const windowEnd = days[days.length - 1];
 
+  // Who is looking (shared with the layout) loads with everything else.
   const [
+    viewer,
     { data: stageRows },
     { data: destageRows },
     { data: stagerRows },
     { data: weeklyRows },
     { data: availabilityRows },
   ] = await Promise.all([
+      getViewer(),
       supabase
         .from("stages")
         .select(
@@ -86,6 +79,7 @@ export default async function PlanPage() {
         .gte("date", windowStart)
         .lte("date", windowEnd),
     ]);
+  const isAdmin = viewer.isAdmin;
 
   // Effective availability = per-day override if present, else the
   // stager's recurring weekly default. Build both lookups first.
@@ -214,7 +208,7 @@ export default async function PlanPage() {
     }
   }
 
-  const warehouse = await getWarehouseCoords();
+  const warehouse = getWarehouseCoords();
 
   // Destages before stages within a day (matches the dashboard Today
   // ordering — destage happens first in the morning so it goes on top).

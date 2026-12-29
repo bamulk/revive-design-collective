@@ -12,15 +12,19 @@ import { formatMDY } from "@/lib/time";
  * plaid_items is RLS-locked to internal users and we want to keep that
  * separate from query session state.
  */
-export default async function PlaidSection() {
+export function loadPlaidItems() {
   const admin = createAdminClient();
-  const { data: items } = await admin
+  return admin
     .from("plaid_items")
     .select(
       "id, institution_name, institution_id, last_synced_at, last_error, created_at",
     )
     .order("created_at", { ascending: true });
+}
 
+/** `items` comes from loadPlaidItems(), started by the page with its
+ *  other queries (after the admin check). */
+export default function PlaidSection({ items }: { items: unknown[] | null }) {
   const list = (items ?? []) as Array<{
     id: string;
     institution_name: string | null;

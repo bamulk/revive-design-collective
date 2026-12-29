@@ -16,27 +16,28 @@ export default async function EstimatesPage() {
   const supabase = await createClient();
 
   // Pending estimates (status = 'estimate') + a recent history of accepted
-  // and declined ones so the user can verify the loop closed. Nothing
-  // forces a pending estimate to resolve, so stale ones accumulate —
-  // page past the 1000-row cap.
-  const pending = await fetchAllRows((from, to) =>
+  // and declined ones so the user can verify the loop closed, loaded
+  // together. Nothing forces a pending estimate to resolve, so stale ones
+  // accumulate — page past the 1000-row cap.
+  const [pending, { data: recent }] = await Promise.all([
+    fetchAllRows((from, to) =>
+      supabase
+        .from("stages")
+        .select("id, address, amount, stage_date, estimate_sent_at, clients(name)")
+        .eq("status", "estimate")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
     supabase
       .from("stages")
-      .select("id, address, amount, stage_date, estimate_sent_at, clients(name)")
-      .eq("status", "estimate")
-      .order("created_at", { ascending: false })
-      .order("id")
-      .range(from, to),
-  );
-
-  const { data: recent } = await supabase
-    .from("stages")
-    .select(
-      "id, address, amount, estimate_accepted_at, estimate_declined_at, clients(name), status"
-    )
-    .or("estimate_accepted_at.not.is.null,estimate_declined_at.not.is.null")
-    .order("estimate_accepted_at", { ascending: false, nullsFirst: false })
-    .limit(20);
+      .select(
+        "id, address, amount, estimate_accepted_at, estimate_declined_at, clients(name), status"
+      )
+      .or("estimate_accepted_at.not.is.null,estimate_declined_at.not.is.null")
+      .order("estimate_accepted_at", { ascending: false, nullsFirst: false })
+      .limit(20),
+  ]);
 
   return (
     <div className="space-y-8">
