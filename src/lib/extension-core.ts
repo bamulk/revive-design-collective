@@ -11,7 +11,10 @@
  * service-role admin client so they work without a signed-in user.
  */
 import { randomBytes } from "node:crypto";
+import { after } from "next/server";
 import { stageRecipient } from "@/lib/stage-recipient";
+import { stageCoSigners } from "@/lib/co-signers";
+import { isValidExtensionToken } from "@/lib/extension-offer";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { generateInvoicePdf, invoiceNumberFor } from "@/lib/invoice-pdf";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
@@ -34,6 +37,9 @@ export function newExtensionToken(): string {
  * client clicks Extend / Destage.
  */
 export async function loadStageByToken(token: string) {
+  // The token goes into a PostgREST filter string below; anything that
+  // isn't a token's shape (base64url) could rewrite that filter.
+  if (!isValidExtensionToken(token)) return null;
   const supabase = createAdminClient();
   const { data } = await supabase
     .from("stages")
@@ -43,7 +49,9 @@ export async function loadStageByToken(token: string) {
         package_key, add_ons, discount, line_items, extension_fee,
         extension_token, extension_token_consumed, extension_count,
         extension_invoice_pdf_url, extension_invoice_amount,
-        extension_invoice_paid_at, homeowner_name, homeowner_email, clients(name, email)
+        extension_invoice_paid_at, homeowner_name, homeowner_email,
+        co_signers, secondary_recipient_name, secondary_recipient_email,
+        clients(name, email)
       `,
     )
     .or(
@@ -89,6 +97,8 @@ export async function sendExtensionEmailToClient(opts: {
   newDestage: string;
   amount: number;
   invoiceUrl: string;
+  /** Co-signers on the stage — CC'd, like the stage invoice. */
+  coSignerEmails?: string[];
 }): Promise<boolean> {
   if (!isEmailConfigured() || !opts.clientEmail) return false;
   const firstName = (opts.clientName || "there").split(" ")[0] || "there";
@@ -115,10 +125,15 @@ Thanks for choosing Revive Design Collective!`;
 </body></html>`;
   // Always copy the shop inbox on extension confirmations.
   const COMPANY_CC = (process.env.COMPANY_CC_EMAIL || "").trim().toLowerCase();
-  const cc =
-    !COMPANY_CC || opts.clientEmail.toLowerCase() === COMPANY_CC
-      ? undefined
-      : COMPANY_CC;
+  const toLower = opts.clientEmail.trim().toLowerCase();
+  const ccList = Array.from(
+    new Set(
+      [...(opts.coSignerEmails ?? []), COMPANY_CC]
+        .map((e) => (e || "").trim().toLowerCase())
+        .filter((e) => !!e && e !== toLower),
+    ),
+  );
+  const cc = ccList.length > 0 ? ccList : undefined;
   // BCC every admin, matching the invoice/estimate email pipelines.
   let bcc: string[] = [];
   try {
@@ -131,7 +146,7 @@ Thanks for choosing Revive Design Collective!`;
       .map((a: any) => a.email as string | null)
       .filter(
         (e): e is string =>
-          !!e && e !== opts.clientEmail && e.toLowerCase() !== COMPANY_CC,
+          !!e && !ccList.includes(e.toLowerCase()) && e.toLowerCase() !== toLower,
       )
       .slice(0, 50);
   } catch {
@@ -217,7 +232,7 @@ export async function generateExtensionInvoice(
       "Payable by check, cash, or Zelle to Revive Design Collective.",
     terms: [
       `Extension confirmed online by ${
-        stage.clients?.name ?? "the client"
+        stageRecipient(stage).name ?? "the client"
       } on ${formatMDY(today)}.`,
     ],
   });
@@ -250,6 +265,24 @@ export async function extendStage(
   | { ok: true; newDestageDate: string; amount: number }
   | { ok: false; error: string }
 > {
+  const supabase = createAdminClient();
+  let claimedStageId: string | null = null;
+  let prevConsumed: string | null = null;
+  let extensionRowId: string | null = null;
+  // Give the link back if nothing was billed (an error before the
+  // extension row and the stage update both landed).
+  const release = async () => {
+    if (!claimedStageId) return;
+    if (extensionRowId) {
+      await supabase.from("stage_extensions").delete().eq("id", extensionRowId);
+    }
+    await supabase
+      .from("stages")
+      .update({ extension_token: token, extension_token_consumed: prevConsumed })
+      .eq("id", claimedStageId)
+      .is("extension_token", null)
+      .eq("extension_token_consumed", token);
+  };
   try {
     const stage = (await loadStageByToken(token)) as any;
     if (!stage) return { ok: false, error: "Invitation not found" };
@@ -268,7 +301,27 @@ export async function extendStage(
       };
     }
 
-    const supabase = createAdminClient();
+    // CLAIM the token first, atomically: only the request whose update
+    // still finds the token live goes on, so a double tap, two open
+    // tabs, or a retry can never bill the extension twice. The token
+    // moves to extension_token_consumed so /x/{token} still shows the
+    // "Thanks" state.
+    prevConsumed = stage.extension_token_consumed ?? null;
+    const { data: claimed, error: claimErr } = await supabase
+      .from("stages")
+      .update({ extension_token: null, extension_token_consumed: token })
+      .eq("id", stage.id)
+      .eq("extension_token", token)
+      .select("id");
+    if (claimErr) throw new Error(claimErr.message);
+    if (!claimed || claimed.length === 0) {
+      return {
+        ok: false,
+        error: "This extension link has already been used.",
+      };
+    }
+    claimedStageId = stage.id;
+
     // A 30-day extension — computed ONCE and passed into the invoice
     // generator so the PDF and the stage row always agree. (This was
     // previously computed in two places, and this copy said 60 — the
@@ -287,8 +340,11 @@ export async function extendStage(
     // display). Capture the id so we can stamp pdf_sent_at after
     // the confirmation email goes out.
     // Lightweight acceptance record — the client's one-tap confirm is
-    // the agreement; stamp who, when, and a basic audit trail.
-    const acceptedBy = [stage.clients?.name, stage.clients?.email]
+    // the agreement; stamp who, when, and a basic audit trail. The
+    // person who confirmed is the payer: the seller on a handed-off
+    // stage, else the client.
+    const recipient = stageRecipient(stage);
+    const acceptedBy = [recipient.name, recipient.email]
       .filter(Boolean)
       .join(" · ") || null;
     const { data: extRow, error: extErr } = await supabase
@@ -308,7 +364,7 @@ export async function extendStage(
       .select("id")
       .single();
     if (extErr) throw new Error(extErr.message);
-    const extensionRowId: string | null = extRow?.id ?? null;
+    extensionRowId = extRow?.id ?? null;
 
     const { error } = await supabase
       .from("stages")
@@ -318,39 +374,58 @@ export async function extendStage(
         extension_invoice_pdf_url: url,
         extension_invoice_amount: amount,
         extension_invoice_paid_at: null,
-        // Burn the active token, stash it on extension_token_consumed
-        // so /x/{token} can still render the "Thanks" state.
-        extension_token: null,
-        extension_token_consumed: token,
+        // New destage date → a new offer when it comes near.
+        extension_email_sent_at: null,
       })
       .eq("id", stage.id);
     if (error) throw new Error(error.message);
+    // Billed: from here on the link stays used, whatever happens.
+    claimedStageId = null;
 
-    // Email client a confirmation + invoice link.
-    // Seller pays when the agent handed the stage off.
-    const sent = await sendExtensionEmailToClient({
-      clientName: stageRecipient(stage).name,
-      clientEmail: stageRecipient(stage).email,
-      address: stage.address,
-      newDestage,
-      amount,
-      invoiceUrl: url,
+    // Email + admin push after the response: the client's confirmation
+    // page doesn't wait on them, and their failure isn't the client's
+    // to see (admins see the extension row and its "not sent" state).
+    const rowId = extensionRowId;
+    after(async () => {
+      try {
+        // Email client a confirmation + invoice link.
+        // Seller pays when the agent handed the stage off.
+        const sent = await sendExtensionEmailToClient({
+          clientName: recipient.name,
+          clientEmail: recipient.email,
+          address: stage.address,
+          newDestage,
+          amount,
+          invoiceUrl: url,
+          coSignerEmails: stageCoSigners(stage).map((c) => c.email),
+        });
+        if (sent && rowId) {
+          await supabase
+            .from("stage_extensions")
+            .update({ pdf_sent_at: new Date().toISOString() })
+            .eq("id", rowId);
+        }
+      } catch (e) {
+        console.error("[extension] confirmation email failed:", e);
+      }
+      try {
+        await notifyAdmins(
+          `${stage.address}: extended 30 days (through ${formatMDY(newDestage)}). $${amount.toFixed(2)} invoice generated.`,
+          stage.id,
+        );
+      } catch (e) {
+        console.error("[extension] admin push failed:", e);
+      }
     });
-    if (sent && extensionRowId) {
-      await supabase
-        .from("stage_extensions")
-        .update({ pdf_sent_at: new Date().toISOString() })
-        .eq("id", extensionRowId);
-    }
-
-    await notifyAdmins(
-      `${stage.address}: extended 30 days (through ${formatMDY(newDestage)}). $${amount.toFixed(2)} invoice generated.`,
-      stage.id,
-    );
 
     return { ok: true, newDestageDate: newDestage, amount };
   } catch (err: any) {
     console.error("[extension] extendStage error:", err);
+    try {
+      await release();
+    } catch (e) {
+      console.error("[extension] couldn't give the link back:", e);
+    }
     return { ok: false, error: err?.message || "Extension failed" };
   }
 }
@@ -373,13 +448,18 @@ export async function recordDestageChoice(
     }
 
     const supabase = createAdminClient();
-    await supabase
+    // Claim atomically: only one request burns the token and notifies.
+    const { data: claimed, error: claimErr } = await supabase
       .from("stages")
       .update({
         extension_token: null,
         extension_token_consumed: token,
       })
-      .eq("id", stage.id);
+      .eq("id", stage.id)
+      .eq("extension_token", token)
+      .select("id");
+    if (claimErr) throw new Error(claimErr.message);
+    if (!claimed || claimed.length === 0) return { ok: true };
 
     await notifyAdmins(
       `${stage.address}: client confirmed destage on ${formatMDY(stage.destage_date)}.`,

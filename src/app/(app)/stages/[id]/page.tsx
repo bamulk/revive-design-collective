@@ -937,7 +937,7 @@ export default async function StageDetailPage({
             stageExtensionFee={
               stage.extension_fee == null ? null : Number(stage.extension_fee)
             }
-            clientEmail={stage.clients?.email ?? null}
+            clientEmail={stageRecipient(stage).email}
           />
         </Suspense>
       )}

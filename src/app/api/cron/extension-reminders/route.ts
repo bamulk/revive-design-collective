@@ -5,14 +5,20 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
 import { newExtensionToken } from "@/lib/extension-core";
 import { emailButton } from "@/lib/email-button";
-import { todayPacificISO, addDaysISO, formatMDY } from "@/lib/time";
+import { todayPacificISO, formatMDY } from "@/lib/time";
+import { daysFromTodayPhrase, daysUntil, offerWindow } from "@/lib/extension-offer";
 import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
 
 const APP_NAME = "Revive Design Collective";
 
 /**
- * Daily cron — emails clients 10 days before their destage_date asking
- * if they want to extend 30 more days or schedule the destage.
+ * Daily cron — emails clients when their destage_date is 3 to 10 days
+ * away (Pacific), once per destage date, asking if they want to extend
+ * 30 more days or schedule the destage. A window rather than one exact
+ * day, so a missed or failed run is picked up the next day; the email
+ * states the real number of days left. extension_email_sent_at is
+ * cleared whenever the destage date changes, so each new date gets its
+ * own offer.
  *
  * Vercel cron auth: the `CRON_SECRET` env var must match the
  * Authorization bearer token Vercel sends.
@@ -38,8 +44,10 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  // Find stages whose destage_date is exactly 10 days out.
-  const target = addDaysISO(todayPacificISO(), 10);
+  // Stages whose destage_date is 3 to 10 days out, not yet offered.
+  const today = todayPacificISO();
+  const range = offerWindow(today);
+  const target = `${range.from}..${range.to}`;
   const supabase = createAdminClient();
   const { data: stages, error } = await supabase
     .from("stages")
@@ -47,8 +55,10 @@ export async function GET(req: NextRequest) {
       "id, address, city, amount, line_items, extension_fee, stage_date, destage_date, extension_token, homeowner_name, homeowner_email, clients(name, email)",
     )
     .eq("status", "staged")
-    .eq("destage_date", target)
-    .is("extension_email_sent_at", null);
+    .gte("destage_date", range.from)
+    .lte("destage_date", range.to)
+    .is("extension_email_sent_at", null)
+    .order("destage_date", { ascending: true });
 
   if (error) {
     console.error("[cron/extension-reminders] query error:", error);
@@ -101,6 +111,7 @@ export async function GET(req: NextRequest) {
     }
 
     const link = `${baseUrl}/x/${token}`;
+    const daysText = daysFromTodayPhrase(daysUntil(today, String(s.destage_date)));
     const firstName =
       (recipient.name || "there").split(" ")[0] || "there";
     const subject = `Action needed: staging at ${s.address}`;
@@ -116,7 +127,7 @@ export async function GET(req: NextRequest) {
       : `<strong>${fee}</strong>`;
     const text = `Hi ${firstName},
 
-Your staging at ${s.address} is scheduled to be removed on ${formatMDY(s.destage_date)} (10 days from today).
+Your staging at ${s.address} is scheduled to be removed on ${formatMDY(s.destage_date)} (${daysText}).
 
 If you'd like to keep the staging in place for another 30 days, the extension is ${feeText}. Otherwise we'll come pick everything up on the scheduled day.
 
@@ -128,7 +139,7 @@ ${link}
 <html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; line-height:1.5; color:#0f172a; max-width:560px; margin:0 auto; padding:24px;">
   <p>Hi ${firstName},</p>
   <p>Your staging at <strong>${s.address}</strong> is scheduled to be removed on
-  <strong>${formatMDY(s.destage_date)}</strong> (10 days from today).</p>
+  <strong>${formatMDY(s.destage_date)}</strong> (${daysText}).</p>
   <p>If you'd like to <strong>keep the staging</strong> for another 30 days, the extension is ${feeHtml}. Otherwise we'll come pick everything up on the scheduled day.</p>
   ${emailButton({ href: link, label: "Choose extend or destage" })}
   <p style="font-size:13px; color:#64748b;">If the button doesn't work, copy and paste this link:<br/><span style="word-break:break-all;">${link}</span></p>

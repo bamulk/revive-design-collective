@@ -23,8 +23,9 @@ export default async function ExtensionPage({
   if (!stage) notFound();
 
   // If the token was already used (extend or destage chosen), show a
-  // confirmation screen instead.
-  const alreadyDecided = stage.extension_token == null;
+  // confirmation screen instead. Compared to THIS link's token: a stage
+  // can have a newer offer out, and an old link must not offer it.
+  const alreadyDecided = stage.extension_token !== token;
 
   // The same fee the extension invoice will bill (set on the stage, or
   // half of the staging amount).
