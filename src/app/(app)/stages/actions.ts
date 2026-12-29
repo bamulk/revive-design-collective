@@ -276,6 +276,24 @@ async function createStageCore(formData: FormData): Promise<string> {
     clientEmail = (formData.get("new_client_email") as string)?.trim() || null;
   }
   const coSignersPatch = coSignersPatchFromForm(formData, clientEmail);
+
+  // Everything else is checked BEFORE a new client is inserted: a
+  // failed check used to leave the client behind, so each retry of the
+  // form added another copy of the same client.
+  const address = String(formData.get("address") || "").trim();
+  if ((!clientId && !newClientName) || !address) {
+    throw new Error("Client and address are required");
+  }
+  // Either a package OR a custom price > 0 is required.
+  if (!pricing.packageKey && !(pricing.amount > 0)) {
+    throw new Error("Pick a package or enter a custom price");
+  }
+  const stageDate = (formData.get("stage_date") as string) || null;
+  const stageLengthDays = parseStageLengthFromForm(formData);
+  const extensionFeeValue = parseExtensionFeeFromForm(formData);
+  const stagedRooms = parseStagedRooms(formData.get("staged_rooms"));
+
+  let createdClientId: string | null = null;
   if (!clientId && newClientName) {
     const newClient = {
       name: newClientName,
@@ -289,15 +307,13 @@ async function createStageCore(formData: FormData): Promise<string> {
       .single();
     if (cErr) throw new Error(`Could not create client: ${cErr.message}`);
     clientId = created.id;
+    createdClientId = created.id;
     revalidatePath("/clients");
   }
 
-  const stageDate = (formData.get("stage_date") as string) || null;
-  const stageLengthDays = parseStageLengthFromForm(formData);
-  const extensionFeeValue = parseExtensionFeeFromForm(formData);
   const payload = {
     client_id: clientId,
-    address: String(formData.get("address") || "").trim(),
+    address,
     amount: pricing.amount,
     package_key: pricing.packageKey,
     add_ons: pricing.addOns,
@@ -328,25 +344,28 @@ async function createStageCore(formData: FormData): Promise<string> {
       formData.get("primary_only") === "on" ||
       formData.get("primary_only") === "true",
     ...(coSignersPatch ?? {}),
-    staged_rooms: parseStagedRooms(formData.get("staged_rooms")),
+    staged_rooms: stagedRooms,
     agent_note: ((formData.get("agent_note") as string) || "").trim() || null,
     // Seller-handoff link. Minted up front so the agent's "not yours to
     // sign?" email can carry it; consumed only if they use it.
     handoff_token: randomBytes(24).toString("base64url"),
   };
-  if (!payload.client_id || !payload.address) {
+  if (!payload.client_id) {
     throw new Error("Client and address are required");
-  }
-  // Either a package OR a custom price > 0 is required.
-  if (!pricing.packageKey && !(pricing.amount > 0)) {
-    throw new Error("Pick a package or enter a custom price");
   }
   const { data, error } = await supabase
     .from("stages")
     .insert(payload)
     .select("id")
     .single();
-  if (error) throw new Error(error.message);
+  if (error) {
+    // Don't leave the client made for this stage behind: the retry
+    // would add it again.
+    if (createdClientId) {
+      await supabase.from("clients").delete().eq("id", createdClientId);
+    }
+    throw new Error(error.message);
+  }
 
   // Saved before the form's Zillow lookup finished (or it never ran)?
   // Find the link after the response.
@@ -2431,9 +2450,14 @@ export type AdvanceStatusResult =
  * Advances the stage one step along the workflow:
  *   scheduled → staged → destaged → completed
  * Returns an error if there's no next step (completed / cancelled).
+ *
+ * `expectedStatus` is the status the person saw on screen. The update
+ * only applies while the stage is still in it, so two people tapping at
+ * once can't skip a step: the second is told it was already moved.
  */
 export async function advanceStageStatusAction(
   stageId: string,
+  expectedStatus: string,
   /**
    * Optional extra fields to write alongside the status flip. Used by
    * the "Move to Destages" flow to record the destage_date the user
@@ -2454,6 +2478,12 @@ export async function advanceStageStatusAction(
       .eq("id", stageId)
       .single();
     if (!stage) throw new Error("Stage not found");
+    const alreadyMoved: AdvanceStatusResult = {
+      ok: false,
+      error:
+        "Someone already moved this stage. Refresh to see where it is now.",
+    };
+    if (stage.status !== expectedStatus) return alreadyMoved;
     const next = NEXT_STATUS[stage.status];
     if (!next) {
       throw new Error(`No next step from "${stage.status}".`);
@@ -2477,33 +2507,35 @@ export async function advanceStageStatusAction(
         normalizeStageLength(stage.stage_length_days ?? 60),
       );
     }
-    const { error } = await supabase
+    // Only while it is still in the status the person saw: a stage
+    // someone else just moved matches no row.
+    const { data: moved, error } = await supabase
       .from("stages")
       .update(payload)
-      .eq("id", stageId);
+      .eq("id", stageId)
+      .eq("status", expectedStatus)
+      .select("id");
     if (error) throw new Error(error.message);
+    if (!moved || moved.length === 0) return alreadyMoved;
     revalidatePath(`/stages/${stageId}`);
     revalidatePath("/stages");
     revalidatePath("/stages/board");
     revalidatePath("/stages/groups");
-    // Activity log: snapshot who advanced this stage and from/to where.
-    await logActivity(supabase, {
-      kind: "stage_status_change",
-      stageId,
-      details: { from: stage.status, to: next },
-    });
-    // Fire SMS notifications. Wrapped in try/catch so a Twilio outage
-    // never breaks the workflow advance — the status change has already
-    // landed in the DB; the text is a best-effort side effect.
-    try {
-      await notifyStatusChange({
+    // Activity log + push/SMS after the response, so the tap isn't kept
+    // waiting on them. Best-effort: the status change has already landed.
+    const from = stage.status;
+    after(async () => {
+      await logActivity(supabase, {
+        kind: "stage_status_change",
         stageId,
-        oldStatus: stage.status,
-        newStatus: next,
+        details: { from, to: next },
       });
-    } catch (notifyErr) {
-      console.error("[notify] advance failed:", notifyErr);
-    }
+      try {
+        await notifyStatusChange({ stageId, oldStatus: from, newStatus: next });
+      } catch (notifyErr) {
+        console.error("[notify] advance failed:", notifyErr);
+      }
+    });
     return { ok: true, newStatus: next };
   } catch (e: any) {
     return { ok: false, error: e?.message || "Advance failed" };

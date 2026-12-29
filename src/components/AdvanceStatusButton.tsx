@@ -74,9 +74,18 @@ export default function AdvanceStatusButton({
   function advance(extra?: { destage_date?: string | null }) {
     setResult(null);
     startTransition(async () => {
-      const r = await advanceStageStatusAction(stageId, extra);
-      setResult(r);
-      if (r.ok) setDialogOpen(false);
+      try {
+        // Sends the status shown here, so a stage someone else just
+        // moved isn't moved a second step.
+        const r = await advanceStageStatusAction(stageId, currentStatus, extra);
+        setResult(r);
+        if (r.ok) setDialogOpen(false);
+      } catch {
+        setResult({
+          ok: false,
+          error: "Couldn't reach the server. Refresh to see whether it moved before trying again.",
+        });
+      }
     });
   }
 

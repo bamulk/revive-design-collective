@@ -1,7 +1,17 @@
 "use client";
 
+import { createContext, useContext } from "react";
 import { useFormStatus } from "react-dom";
 import { Loader2 } from "lucide-react";
+
+/**
+ * Pending flag for forms that submit through onSubmit instead of a form
+ * `action` (React 19 resets a form's typed values after every action,
+ * even one that failed, so forms that must keep them on an error submit
+ * by hand). Such a form wraps its children in this provider so the
+ * button still shows its pending state.
+ */
+export const FormPendingContext = createContext(false);
 
 /**
  * Submit button with built-in pending state. Reads the parent
@@ -20,7 +30,9 @@ export default function SubmitButton({
   pendingLabel?: string;
   className?: string;
 }) {
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const manualPending = useContext(FormPendingContext);
+  const pending = status.pending || manualPending;
   return (
     <button type="submit" disabled={pending} className={className}>
       {pending ? (
