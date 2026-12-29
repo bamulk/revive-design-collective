@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { requireTeamMember } from "@/lib/permissions";
 import { notifyStagerAssignment } from "@/lib/notify";
@@ -79,18 +80,20 @@ export async function assignTeamAction(input: {
 
   if (error) return { ok: false, error: error.message };
 
-  // Fire-and-forget. Wrapped in try/catch so a Twilio / VAPID hiccup
-  // never breaks the assignment write.
-  try {
-    await notifyStagerAssignment({
-      stageId,
-      kind,
-      oldStagerIds,
-      newStagerIds: nextStagerIds,
-    });
-  } catch (e) {
-    console.error("[assignTeamAction] notifyStagerAssignment failed:", e);
-  }
+  // Sent after the response. Wrapped in try/catch so a Twilio / VAPID
+  // hiccup never breaks the assignment write.
+  after(async () => {
+    try {
+      await notifyStagerAssignment({
+        stageId,
+        kind,
+        oldStagerIds,
+        newStagerIds: nextStagerIds,
+      });
+    } catch (e) {
+      console.error("[assignTeamAction] notifyStagerAssignment failed:", e);
+    }
+  });
 
   revalidatePath("/plan");
   revalidatePath(`/stages/${stageId}`);

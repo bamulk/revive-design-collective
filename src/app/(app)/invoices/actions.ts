@@ -2,6 +2,7 @@
 
 import { randomUUID } from "crypto";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/require-admin";
@@ -254,12 +255,16 @@ export async function recordInvoicePaymentAction(
       .select("invoice_number, title, stage_id, client_id")
       .eq("id", invoiceId)
       .maybeSingle();
-    await logActivity(supabase, {
-      kind: "payment_recorded",
-      stageId: inv?.stage_id ?? null,
-      stageAddress: inv ? `${inv.title} (${inv.invoice_number})` : null,
-      details: { amount, method, paid_at: paidAt, invoice_id: invoiceId },
-    });
+    // Logged after the response (logActivity catches its own errors);
+    // no page this action refreshes shows the activity list.
+    after(() =>
+      logActivity(supabase, {
+        kind: "payment_recorded",
+        stageId: inv?.stage_id ?? null,
+        stageAddress: inv ? `${inv.title} (${inv.invoice_number})` : null,
+        details: { amount, method, paid_at: paidAt, invoice_id: invoiceId },
+      }),
+    );
 
     revalidatePath(`/invoices/${invoiceId}`);
     revalidatePath("/invoices");

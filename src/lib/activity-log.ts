@@ -34,30 +34,49 @@ export async function logActivity(
   },
 ): Promise<void> {
   try {
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
+    // Who did it: the signed-in session's token, checked locally
+    // against the signing keys (no auth-server call). The caller has
+    // already checked the role.
+    const { data: claimsData, error: claimsError } =
+      await supabase.auth.getClaims();
+    const claims = claimsError ? null : claimsData?.claims;
+    const user = claims?.sub
+      ? {
+          id: String(claims.sub),
+          email: typeof claims.email === "string" ? claims.email : null,
+        }
+      : null;
+
+    // The actor's name and the stage address snapshot load together.
+    const needAddress = !input.stageAddress && !!input.stageId;
+    const [profileRes, stageRes] = await Promise.all([
+      user
+        ? supabase
+            .from("profiles")
+            .select("full_name, email")
+            .eq("id", user.id)
+            .maybeSingle()
+        : null,
+      needAddress
+        ? supabase
+            .from("stages")
+            .select("address")
+            .eq("id", input.stageId!)
+            .maybeSingle()
+        : null,
+    ]);
 
     let actorName: string | null = null;
     let actorEmail: string | null = null;
     if (user) {
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("full_name, email")
-        .eq("id", user.id)
-        .maybeSingle();
+      const profile = profileRes?.data;
       actorName = (profile?.full_name ?? "").trim() || null;
       actorEmail = profile?.email ?? user.email ?? null;
     }
 
     let stageAddress = input.stageAddress ?? null;
-    if (!stageAddress && input.stageId) {
-      const { data: s } = await supabase
-        .from("stages")
-        .select("address")
-        .eq("id", input.stageId)
-        .maybeSingle();
-      stageAddress = s?.address ?? null;
+    if (needAddress) {
+      stageAddress = stageRes?.data?.address ?? null;
     }
 
     await supabase.from("activity_log").insert({

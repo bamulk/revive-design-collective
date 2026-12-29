@@ -2001,11 +2001,15 @@ export async function deleteStageAction(id: string) {
   const { error } = await supabase.from("stages").delete().eq("id", id);
   if (error) throw new Error(error.message);
 
-  await logActivity(supabase, {
-    kind: "stage_deleted",
-    stageId: null,
-    stageAddress: snap?.address ?? null,
-  });
+  // Logged after the response (logActivity catches its own errors); the
+  // redirect lands on the stage list, which shows no activity.
+  after(() =>
+    logActivity(supabase, {
+      kind: "stage_deleted",
+      stageId: null,
+      stageAddress: snap?.address ?? null,
+    }),
+  );
 
   revalidatePath("/stages");
   revalidatePath("/stages/board");
@@ -3361,17 +3365,20 @@ export async function reportArrivalIssueAction(
       stageAddress: stage.address,
       details: { reasons, note, amount: arrivalFeeTotal(reasons) },
     });
-    try {
-      const { notifyArrivalIssue } = await import("@/lib/notify");
-      await notifyArrivalIssue({
-        stageId,
-        address: stage.address,
-        summary,
-        reportedBy: reporterName,
-      });
-    } catch (e) {
-      console.error("[arrival-issue] admin push failed:", e);
-    }
+    // The admins' push goes out after the response.
+    after(async () => {
+      try {
+        const { notifyArrivalIssue } = await import("@/lib/notify");
+        await notifyArrivalIssue({
+          stageId,
+          address: stage.address,
+          summary,
+          reportedBy: reporterName,
+        });
+      } catch (e) {
+        console.error("[arrival-issue] admin push failed:", e);
+      }
+    });
 
     revalidatePath(`/stages/${stageId}`);
     revalidatePath("/");
