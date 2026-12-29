@@ -4,8 +4,7 @@ import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { getViewer } from "@/lib/session";
 import { isTeamRole } from "@/lib/permissions";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { emailIlikePattern, sameEmail } from "@/lib/email-match";
+import { getPortalClient } from "@/lib/portal-client";
 import SignOutButton from "@/components/SignOutButton";
 import PullToRefresh from "@/components/PullToRefresh";
 
@@ -32,40 +31,9 @@ export default async function PortalLayout({
     redirect("/");
   }
 
-  // Match the signed-in user to a clients row. Use the admin client
-  // for the initial lookup since RLS only lets a client read their
-  // OWN row, and on first login auth_user_id isn't linked yet.
-  const admin = createAdminClient();
-  let client: { id: string; name: string | null } | null = null;
-
-  const { data: byId } = await admin
-    .from("clients")
-    .select("id, name")
-    .eq("auth_user_id", user.id)
-    .maybeSingle();
-  if (byId) {
-    client = byId;
-  } else if (user.email) {
-    // Escaped pattern + exact re-check, so `_` / `%` in an address can't
-    // match (and link) a different client's row.
-    const { data: byEmailRows } = await admin
-      .from("clients")
-      .select("id, name, email, auth_user_id")
-      .ilike("email", emailIlikePattern(user.email))
-      .limit(5);
-    const byEmail =
-      (byEmailRows ?? []).find(
-        (r) => sameEmail(r.email, user.email) && !r.auth_user_id,
-      ) ?? null;
-    // Only auto-link if no other auth user has already claimed this row.
-    if (byEmail && !byEmail.auth_user_id) {
-      await admin
-        .from("clients")
-        .update({ auth_user_id: user.id })
-        .eq("id", byEmail.id);
-      client = { id: byEmail.id, name: byEmail.name };
-    }
-  }
+  // Match the signed-in user to a clients row (shared with the page,
+  // which waits for it so a first sign-in is linked before it queries).
+  const client = await getPortalClient();
 
   if (!client) {
     // No match. We DON'T sign out here — clearing the cookie on a

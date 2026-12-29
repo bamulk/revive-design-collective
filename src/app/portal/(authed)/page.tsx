@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/session";
+import { getPortalClient } from "@/lib/portal-client";
 import PortalStagesList, {
   type PortalCard,
 } from "@/components/PortalStagesList";
@@ -21,12 +22,21 @@ export const dynamic = "force-dynamic";
 type Status = "scheduled" | "staged" | "destaged" | "completed" | "cancelled";
 
 export default async function PortalHomePage() {
-  const supabase = await createClient();
-  // The sign-in check (shared with the layout) and the RLS-scoped
-  // queries run together; nothing is shown until both are back.
-  const [viewer, { data: stages }, { data: extensions }, { data: payments }] =
+  // The sign-in check and the client lookup are shared with the layout.
+  // Wait for them first: on a first sign-in the lookup is what links
+  // this user to their clients row, and the RLS-scoped queries below
+  // return nothing until it has.
+  const [supabase, viewer, client] = await Promise.all([
+    createClient(),
+    getViewer(),
+    getPortalClient(),
+  ]);
+  if (!viewer.user) redirect("/portal/login");
+  // No client row: the layout sends them on, so there is nothing to show.
+  if (!client) return null;
+
+  const [{ data: stages }, { data: extensions }, { data: payments }] =
     await Promise.all([
-      getViewer(),
       supabase
         .from("stages")
         .select(
@@ -45,7 +55,6 @@ export default async function PortalHomePage() {
         .select("id, stage_id, amount, paid_at, method")
         .order("paid_at", { ascending: false }),
     ]);
-  if (!viewer.user) redirect("/portal/login");
 
   const list = (stages ?? []) as Array<{
     id: string;
