@@ -4,6 +4,7 @@ import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { emailIlikePattern, sameEmail } from "@/lib/email-match";
 import SignOutButton from "@/components/SignOutButton";
 import PullToRefresh from "@/components/PullToRefresh";
 
@@ -51,12 +52,17 @@ export default async function PortalLayout({
   if (byId) {
     client = byId;
   } else if (user.email) {
-    const { data: byEmail } = await admin
+    // Escaped pattern + exact re-check, so `_` / `%` in an address can't
+    // match (and link) a different client's row.
+    const { data: byEmailRows } = await admin
       .from("clients")
-      .select("id, name, auth_user_id")
-      .ilike("email", user.email)
-      .limit(1)
-      .maybeSingle();
+      .select("id, name, email, auth_user_id")
+      .ilike("email", emailIlikePattern(user.email))
+      .limit(5);
+    const byEmail =
+      (byEmailRows ?? []).find(
+        (r) => sameEmail(r.email, user.email) && !r.auth_user_id,
+      ) ?? null;
     // Only auto-link if no other auth user has already claimed this row.
     if (byEmail && !byEmail.auth_user_id) {
       await admin

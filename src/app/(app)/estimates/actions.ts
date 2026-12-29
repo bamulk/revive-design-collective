@@ -97,6 +97,7 @@ async function clientEmailOf(
 }
 
 export async function createEstimateAction(formData: FormData) {
+  await requireEstimateAccess();
   const supabase = await createClient();
 
   // Inline-client support: same shape as createStageAction.
@@ -346,6 +347,7 @@ export type DeleteEstimateResult = { ok: true } | { ok: false; error: string };
 export async function deleteEstimateAction(
   stageId: string
 ): Promise<DeleteEstimateResult> {
+  await requireEstimateAccess();
   try {
     const supabase = await createClient();
     const { error } = await supabase
@@ -517,6 +519,7 @@ export async function sendEstimateEmailAction(
 export async function regenerateEstimateTokenAction(
   stageId: string
 ): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
+  await requireEstimateAccess();
   try {
     const supabase = await createClient();
     const token = newToken();

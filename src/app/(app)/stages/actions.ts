@@ -228,6 +228,8 @@ export async function createStageFormAction(
   _prev: CreateStageFormState,
   formData: FormData,
 ): Promise<CreateStageFormState> {
+  // Only admins create stages (the New stage page is admin-only).
+  await requireAdmin();
   let id: string;
   try {
     id = await createStageCore(formData);
@@ -243,6 +245,7 @@ export async function createStageFormAction(
 }
 
 export async function createStageAction(formData: FormData) {
+  await requireAdmin();
   const id = await createStageCore(formData);
   revalidatePath("/stages");
   redirect(`/stages/${id}`);
@@ -394,6 +397,9 @@ async function createStageCore(formData: FormData): Promise<string> {
 export async function sendSignerChoiceEmail(
   stageId: string,
 ): Promise<boolean> {
+  // Exported from a server-action file, so it can be called directly:
+  // admins only (its callers, stage create and resend, are admin-only).
+  await requireAdmin();
   if (!isEmailConfigured()) return false;
   const supabase = await createClient();
   const { data: stage } = await supabase
@@ -716,6 +722,7 @@ export type SignatureSendResult = { ok: true } | { ok: false; error: string };
 export async function resendSignatureForStageAction(
   id: string
 ): Promise<SignatureSendResult> {
+  await requireAdmin();
   try {
     if (!isSignatureConfigured()) {
       throw new Error("SIGNATURE_API_KEY missing on the server");
@@ -987,6 +994,7 @@ export type SignatureSyncResult =
 export async function syncSignatureStatusAction(
   stageId: string
 ): Promise<SignatureSyncResult> {
+  await requireAdmin();
   try {
     if (!isSignatureConfigured()) {
       throw new Error("SIGNATURE_API_KEY missing on the server");
@@ -1602,6 +1610,9 @@ export async function deleteStagePaymentAction(
 }
 
 export async function updateStageAction(id: string, formData: FormData) {
+  // Full stage edit (prices, dates, status) is admin-only; the route
+  // handler checks too, but this is callable as a server action.
+  await requireAdmin();
   const supabase = await createClient();
   // Read pre-update status + dates so we know
   //   (a) whether to fire a status-change notification, and
@@ -1936,6 +1947,7 @@ async function attachVideo(
 }
 
 export async function uploadStagePhotoAction(stageId: string, formData: FormData) {
+  await requireTeamMember();
   const file = formData.get("file") as File | null;
   const caption = (formData.get("caption") as string) || null;
   const clientKey = (formData.get("client_key") as string) || null;
