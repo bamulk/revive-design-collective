@@ -87,7 +87,7 @@ export async function generateFeeInvoice(
   // Row uuid in the path: unguessable (the bucket is public-read) and
   // unique, so a plain insert (no upsert — the bucket has no UPDATE
   // policy) can never hit an existing object.
-  const path = `fees//.pdf`;
+  const path = `fees/${opts.stageId}/${opts.feeId}.pdf`;
   const { error: upErr } = await supabase.storage
     .from("contracts")
     .upload(path, pdfBytes, { contentType: "application/pdf", upsert: false });

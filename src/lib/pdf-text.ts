@@ -22,5 +22,7 @@ export function sanitizePdfText(input: string): string {
     .replace(/[\u00A0\u2007\u2009\u202F]/g, " ") // non-breaking / thin spaces
     .replace(/\u2022/g, "-") // bullet
     .replace(/\u2122/g, "(TM)") // trademark
-    .replace(/[^\u0020-\u00FF]/g, ""); // strip anything else non-Latin-1
+    // Strip anything else WinAnsi can't draw: non-Latin-1, plus DEL and
+    // the C1 control range (U+007F-U+009F), which pdf-lib also rejects.
+    .replace(/[^\u0020-\u007E\u00A0-\u00FF]/g, "");
 }
