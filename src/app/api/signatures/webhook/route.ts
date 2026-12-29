@@ -22,6 +22,9 @@ import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { downloadSignedPdf, getEnvelope } from "@/lib/signature";
 import { decideSignatureEvent } from "@/lib/signature-completion";
+import { nextUnsignedStatus, signatureAlertKind } from "@/lib/signature-status";
+import { storeSignedPdf } from "@/lib/signed-pdf-store";
+import { notifySignatureProblem } from "@/lib/notify";
 import { generateInvoiceFor } from "@/lib/invoice-generate-core";
 import { sendInvoiceEmailFor } from "@/lib/invoice-email-core";
 
@@ -128,7 +131,7 @@ export async function POST(req: Request) {
   const { data: stageRow, error: lookupErr } = await sb
     .from("stages")
     .select(
-      "id, invoice_pdf_url, invoice_sent_at, signature_status, signature_completed_at, signed_pdf_url",
+      "id, address, invoice_pdf_url, invoice_sent_at, signature_status, signature_completed_at, signed_pdf_url",
     )
     .eq("signature_envelope_id", envelopeId)
     .single();
@@ -147,6 +150,12 @@ export async function POST(req: Request) {
   let refetched = false;
   let envelopeStatus = "";
   let recipientsAllDone = false;
+  let envelopeRecipients: {
+    id?: string;
+    name?: string;
+    email?: string;
+    status?: string;
+  }[] = [];
   try {
     const envelope = await getEnvelope(envelopeId);
     refetched = true;
@@ -161,6 +170,7 @@ export async function POST(req: Request) {
     const signers = recipients.filter(
       (r) => !r.type || r.type === "signer" || r.type === "approver"
     );
+    envelopeRecipients = signers as typeof envelopeRecipients;
     recipientsAllDone =
       signers.length > 0 &&
       signers.every(
@@ -230,15 +240,11 @@ export async function POST(req: Request) {
       try {
         const bytes = await downloadSignedPdf(envelopeId);
         if (bytes) {
-          const path = `signed/${envelopeId}.pdf`;
-          await sb.storage.from("contracts").upload(path, bytes, {
-            contentType: "application/pdf",
+          // Linked only when the upload worked: no broken link on the stage.
+          const url = await storeSignedPdf(`signed/${envelopeId}.pdf`, bytes, {
             upsert: true,
           });
-          const { data: urlData } = sb.storage
-            .from("contracts")
-            .getPublicUrl(path);
-          update.signed_pdf_url = urlData.publicUrl;
+          if (url) update.signed_pdf_url = url;
         }
       } catch (e) {
         console.error("Signed PDF download failed:", e);
@@ -247,24 +253,12 @@ export async function POST(req: Request) {
   } else if (!alreadySigned) {
     // status_only: not every signer is done. One signer finishing is stored
     // as "partial": never a word with "signed" or "complete" in it, which
-    // other screens read as the whole agreement signed. Once partial, only
-    // a problem (bounce, reject, decline, fail, cancel) replaces it, so a
-    // later routine event doesn't hide that someone has signed. An event
-    // name that would read as signed (recipient.signed, say) leaves the
-    // status as it was.
-    const recipientDone = signals.some(
-      (s) => s.startsWith("recipient.") && s.endsWith(".completed"),
-    );
-    const isProblem = /bounce|reject|declin|fail|cancel/.test(event);
-    const isPartial =
-      String(stageRow.signature_status ?? "").toLowerCase() === "partial";
-    if (recipientDone) {
-      update.signature_status = "partial";
-    } else if (isPartial && !isProblem) {
-      // keep "partial"
-    } else if (!/sign|complete/.test(event)) {
-      update.signature_status = event || "updated";
-    }
+    // other screens read as the whole agreement signed. A problem (a signer
+    // declined, an email bounced) is always written, and no routine event
+    // (sent, viewed, delivered) replaces it or "partial": see
+    // @/lib/signature-status.
+    const next = nextUnsignedStatus(stageRow.signature_status, event, signals);
+    if (next !== null) update.signature_status = next;
   }
   // else: already signed, and this event can't unsign it. Nothing to write.
 
@@ -278,13 +272,71 @@ export async function POST(req: Request) {
     });
   }
 
-  const { error } = await sb
-    .from("stages")
-    .update(update)
-    .eq("id", stageRow.id);
+  // A signer declining or an email bouncing pushes a note to the admins,
+  // once per event: only the delivery whose write moves the status from
+  // what was read above to this event sends it. A repeat of the same event
+  // finds the status already there; two deliveries racing both condition
+  // on the old status and only one gets the row back.
+  const alertKind = isCompleted ? null : signatureAlertKind(event);
+  const prevStatus = stageRow.signature_status ?? null;
+  const alerting =
+    !!alertKind &&
+    update.signature_status === event &&
+    String(prevStatus ?? "").toLowerCase() !== event;
+  let write = sb.from("stages").update(update).eq("id", stageRow.id);
+  if (alerting) {
+    write =
+      prevStatus === null
+        ? write.is("signature_status", null)
+        : write.eq("signature_status", prevStatus);
+  }
+  const { data: written, error } = await write.select("id");
   if (error) {
     console.error("[signature webhook] stage update failed:", error);
     return NextResponse.json({ ok: false }, { status: 500 });
+  }
+
+  if (alerting && alertKind && written && written.length > 0) {
+    try {
+      const d = body?.data ?? {};
+      const recipientId = [d.object_id, d.recipient_id, d.recipient?.id].find(
+        (v) => typeof v === "string" && v,
+      );
+      const payloadEmail = [d.recipient_email, d.email, d.recipient?.email].find(
+        (v) => typeof v === "string" && v,
+      ) as string | undefined;
+      const match =
+        envelopeRecipients.find((r) => recipientId && r.id === recipientId) ||
+        envelopeRecipients.find(
+          (r) =>
+            payloadEmail &&
+            String(r.email || "").toLowerCase() === payloadEmail.toLowerCase(),
+        ) ||
+        envelopeRecipients.find((r) =>
+          (alertKind === "declined" ? /reject|declin/ : /bounce/).test(
+            String(r.status || "").toLowerCase(),
+          ),
+        );
+      const name = match?.name || (d.recipient_name as string | undefined) || "";
+      const email = match?.email || payloadEmail || "";
+      const who = email
+        ? name
+          ? `${name} <${email}>`
+          : email
+        : name || "a signer";
+      await notifySignatureProblem({
+        stageId: stageRow.id,
+        address: stageRow.address ?? "A stage",
+        kind: alertKind,
+        who,
+        eventKey: String(body?.id || recipientId || email || event),
+      });
+    } catch (e) {
+      console.warn(
+        "[signature webhook] admin notice failed:",
+        (e as Error)?.message ?? e,
+      );
+    }
   }
 
   // Auto-generate AND email the invoice the moment the signature
