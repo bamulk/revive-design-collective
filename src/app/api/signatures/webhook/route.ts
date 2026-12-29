@@ -6,12 +6,19 @@
 //
 // The exact JSON shape SignatureAPI sends isn't fully documented in what I
 // have access to, so we read defensively: we look for a status/event string
-// and an envelope id in common locations and treat anything containing
-// "complete" or "signed" as completion.
+// and an envelope id in common locations. Whether that adds up to a signed
+// agreement is decided in @/lib/signature-completion: the envelope re-fetched
+// from SignatureAPI decides, never the payload, and one signer finishing
+// (recipient.completed) is NOT the agreement being signed. Until every
+// signer is done such an event is stored as signature_status "partial".
+//
+// A completion the re-fetch can't check (SignatureAPI down) changes nothing
+// and answers 503, so SignatureAPI delivers it again later.
 
 import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { downloadSignedPdf, getEnvelope } from "@/lib/signature";
+import { decideSignatureEvent } from "@/lib/signature-completion";
 import { generateInvoiceFor } from "@/lib/invoice-generate-core";
 import { sendInvoiceEmailFor } from "@/lib/invoice-email-core";
 
@@ -48,7 +55,7 @@ export async function POST(req: Request) {
   // SignatureAPI documents `type` as the canonical event name (e.g.
   // "envelope.completed"). Older or fan-out payloads may also include
   // event / status / envelope.status. We collect every signal we can
-  // find and treat the envelope as completed when any of them say so.
+  // find; decideSignatureEvent (below) decides which of them count.
   const signals: string[] = [
     body.event,
     body.type,
@@ -112,13 +119,34 @@ export async function POST(req: Request) {
   const sb = admin();
   const event = signals.find((s) => s.includes(".")) || signals[0] || "";
 
+  // Find the stage FIRST: an envelope no stage owns answers 200 and is
+  // dropped (a 503 there would be retried for nothing), and a repeated
+  // completion must see what is already on file.
+  const { data: stageRow, error: lookupErr } = await sb
+    .from("stages")
+    .select(
+      "id, invoice_pdf_url, invoice_sent_at, signature_completed_at, signed_pdf_url",
+    )
+    .eq("signature_envelope_id", envelopeId)
+    .single();
+  if (lookupErr || !stageRow) {
+    console.warn(
+      "[signature webhook] no stage matched envelope id",
+      envelopeId,
+      "— ignoring event"
+    );
+    return NextResponse.json({ ok: true, skipped: "no matching stage" });
+  }
+
   // Re-fetch the envelope from SignatureAPI for ground truth — webhook
   // payloads often arrive while the envelope-level status still says
   // in_progress, even when all recipients are completed.
+  let refetched = false;
   let envelopeStatus = "";
   let recipientsAllDone = false;
   try {
     const envelope = await getEnvelope(envelopeId);
+    refetched = true;
     envelopeStatus = String(envelope.status || "").toLowerCase();
     const recipientsRaw = (envelope as unknown as { recipients?: unknown })
       .recipients;
@@ -147,61 +175,81 @@ export async function POST(req: Request) {
     );
   }
 
-  const isCompleted =
-    envelopeStatus === "completed" ||
-    envelopeStatus.includes("complete") ||
-    recipientsAllDone ||
-    signals.some(
-      (s) =>
-        s === "completed" ||
-        s === "signed" ||
-        s === "envelope.completed" ||
-        s === "recipient.completed" ||
-        s.endsWith(".completed")
-    );
+  // With several signers each one's recipient.completed arrives while the
+  // others are still outstanding. Counting that as "signed" stamped the
+  // stage and emailed the invoice after one signature, so only the
+  // re-fetch above can say everyone is done.
+  const decision = decideSignatureEvent({
+    signals,
+    refetched,
+    envelopeStatus,
+    recipientsAllDone,
+  });
+  if (decision === "retry") {
+    // Nothing is written; SignatureAPI retries non-2xx deliveries.
+    console.warn("[signature webhook] completion not checkable, retry:", {
+      envelopeId,
+      stageId: stageRow.id,
+    });
+    return NextResponse.json({ ok: false, decision }, { status: 503 });
+  }
+  const isCompleted = decision === "signed";
+  const alreadySigned = !!stageRow.signature_completed_at;
 
-  const update: Record<string, unknown> = {
-    signature_status: event || "updated",
-  };
+  const update: Record<string, unknown> = {};
 
   if (isCompleted) {
     update.signature_status = "signed";
-    update.signature_completed_at = new Date().toISOString();
+    // A repeated completion keeps the first stamp.
+    if (!alreadySigned) {
+      update.signature_completed_at = new Date().toISOString();
+    }
 
     // Cache the signed PDF in our storage so it stays accessible even if
     // SignatureAPI retention expires.
-    try {
-      const bytes = await downloadSignedPdf(envelopeId);
-      if (bytes) {
-        const path = `signed/${envelopeId}.pdf`;
-        await sb.storage.from("contracts").upload(path, bytes, {
-          contentType: "application/pdf",
-          upsert: true,
-        });
-        const { data: urlData } = sb.storage
-          .from("contracts")
-          .getPublicUrl(path);
-        update.signed_pdf_url = urlData.publicUrl;
+    if (!stageRow.signed_pdf_url) {
+      try {
+        const bytes = await downloadSignedPdf(envelopeId);
+        if (bytes) {
+          const path = `signed/${envelopeId}.pdf`;
+          await sb.storage.from("contracts").upload(path, bytes, {
+            contentType: "application/pdf",
+            upsert: true,
+          });
+          const { data: urlData } = sb.storage
+            .from("contracts")
+            .getPublicUrl(path);
+          update.signed_pdf_url = urlData.publicUrl;
+        }
+      } catch (e) {
+        console.error("Signed PDF download failed:", e);
       }
-    } catch (e) {
-      console.error("Signed PDF download failed:", e);
+    }
+  } else if (!alreadySigned) {
+    // Not every signer is done. One signer finishing is stored as
+    // "partial": never a word with "signed" or "complete" in it, which
+    // other screens read as the whole agreement signed. Any other event
+    // name that would read that way (an envelope.completed the re-fetch
+    // doesn't confirm) leaves the status as it was.
+    const recipientDone = signals.some(
+      (s) => s.startsWith("recipient.") && s.endsWith(".completed"),
+    );
+    if (recipientDone) {
+      update.signature_status = "partial";
+    } else if (!/sign|complete/.test(event)) {
+      update.signature_status = event || "updated";
     }
   }
+  // else: already signed, and this event can't unsign it. Nothing to write.
 
-  // Find the stage first so we can target the auto-invoice and decide
-  // whether one is already on file.
-  const { data: stageRow, error: lookupErr } = await sb
-    .from("stages")
-    .select("id, invoice_pdf_url, invoice_sent_at")
-    .eq("signature_envelope_id", envelopeId)
-    .single();
-  if (lookupErr || !stageRow) {
-    console.warn(
-      "[signature webhook] no stage matched envelope id",
-      envelopeId,
-      "— ignoring event"
-    );
-    return NextResponse.json({ ok: true, skipped: "no matching stage" });
+  if (Object.keys(update).length === 0) {
+    return NextResponse.json({
+      ok: true,
+      stage_id: stageRow.id,
+      completed: false,
+      decision,
+      envelope_status: envelopeStatus || null,
+    });
   }
 
   const { error } = await sb

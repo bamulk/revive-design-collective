@@ -994,7 +994,7 @@ export async function syncSignatureStatusAction(
     const supabase = await createClient();
     const { data: stage } = await supabase
       .from("stages")
-      .select("id, signature_envelope_id")
+      .select("id, signature_envelope_id, signature_completed_at")
       .eq("id", stageId)
       .single();
     if (!stage?.signature_envelope_id) {
@@ -1027,18 +1027,31 @@ export async function syncSignatureStatusAction(
       signers.length > 0 &&
       signers.every((r) => String(r.status || "").toLowerCase() === "completed");
 
+    // Exact matches only: one co-signer finishing must not read as the
+    // whole agreement signed.
     const isCompleted =
       rawStatus === "completed" ||
       rawStatus === "signed" ||
-      rawStatus.includes("complete") ||
       allRecipientsComplete;
+    // Some but not all signers done: "partial", never a word with "signed"
+    // or "complete" in it (other screens test for those).
+    const someRecipientsComplete = signers.some(
+      (r) => String(r.status || "").toLowerCase() === "completed",
+    );
 
     const update: Record<string, unknown> = {
-      signature_status: isCompleted ? "signed" : rawStatus || "unknown",
+      signature_status: isCompleted
+        ? "signed"
+        : someRecipientsComplete
+          ? "partial"
+          : rawStatus || "unknown",
     };
 
     if (isCompleted) {
-      update.signature_completed_at = new Date().toISOString();
+      // Keep the first stamp if it was already signed.
+      if (!stage.signature_completed_at) {
+        update.signature_completed_at = new Date().toISOString();
+      }
       // Cache the signed PDF if we haven't already.
       try {
         const bytes = await downloadSignedPdf(stage.signature_envelope_id);
@@ -1087,7 +1100,10 @@ export async function syncSignatureStatusAction(
     revalidatePath(`/stages/${stageId}`);
     return {
       ok: true,
-      status: String(update.signature_status),
+      status:
+        update.signature_status === "partial"
+          ? "partly signed"
+          : String(update.signature_status),
       envelopeStatus: rawStatus || undefined,
       recipients: recipients.map((r) => ({
         email: r.email,

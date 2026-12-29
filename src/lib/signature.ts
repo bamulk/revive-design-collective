@@ -7,6 +7,10 @@
 
 const BASE_URL = "https://api.signatureapi.com/v1";
 
+/** How tall (and wide: they are square) an initials box is. SignatureAPI
+ *  accepts 20 to 60. */
+const INITIALS_HEIGHT_PT = 24;
+
 export function isSignatureConfigured(): boolean {
   return !!process.env.SIGNATURE_API_KEY;
 }
@@ -112,18 +116,25 @@ export async function createEnvelope(
   // Initials places (Additional Fees acknowledgement). Every place on
   // an envelope must be completed by its recipient, so these are
   // effectively required initials.
+  //
+  // The size goes on the place: a fixed position only takes page, top and
+  // left. SignatureAPI anchors the BOTTOM-LEFT corner at `top` and draws
+  // the box upward, always square, so its default 60pt box would paint over
+  // the fee clause the initials acknowledge (and, with three or more
+  // signers, the row above). contract-pdf.ts leaves room for this height
+  // above the initials line.
   if (input.initialsPosition) {
-    places.push({ key: "client_initials", type: "initials", recipient_key: "client" });
-    // Explicit size: SignatureAPI anchors the BOTTOM-LEFT corner at
-    // `top` and draws the box upward; the default 60pt-tall box would
-    // paint over the fee clause the initials acknowledge.
+    places.push({
+      key: "client_initials",
+      type: "initials",
+      recipient_key: "client",
+      height: INITIALS_HEIGHT_PT,
+    });
     fixedPositions.push({
       place_key: "client_initials",
       page: input.initialsPosition.page,
       top: input.initialsPosition.top,
       left: input.initialsPosition.left,
-      width: 90,
-      height: 24,
     });
   }
   coSigners.forEach((s, i) => {
@@ -131,14 +142,13 @@ export async function createEnvelope(
       key: `${coKey(i)}_initials`,
       type: "initials",
       recipient_key: coKey(i),
+      height: INITIALS_HEIGHT_PT,
     });
     fixedPositions.push({
       place_key: `${coKey(i)}_initials`,
       page: s.initials.page,
       top: s.initials.top,
       left: s.initials.left,
-      width: 90,
-      height: 24,
     });
   });
 

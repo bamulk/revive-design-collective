@@ -763,7 +763,7 @@ export default async function StageDetailPage({
               const current = stageRecipient(stage).email;
               const sentTo = stage.signature_signer_email as string | null;
               const status = (stage.signature_status ?? "").toLowerCase();
-              const done = status.includes("complete") || status.includes("signed");
+              const done = isSignatureDone(status);
               if (
                 !current ||
                 !sentTo ||
@@ -853,7 +853,7 @@ export default async function StageDetailPage({
                 agentName={stage.clients?.name ?? null}
                 sellerName={stage.homeowner_name ?? null}
                 sellerEmail={stage.homeowner_email ?? null}
-                isSigned={/complete|signed/i.test(stage.signature_status ?? "")}
+                isSigned={isSignatureDone(stage.signature_status)}
               />
             </div>
           </div>
@@ -969,8 +969,29 @@ function Field({
   );
 }
 
+/** Some but not all signers done: "partial", or the raw event name an older
+ *  webhook stored. */
+function isSignaturePartial(status: string | null | undefined): boolean {
+  const s = (status ?? "").toLowerCase();
+  return s === "partial" || s === "recipient.completed";
+}
+
+/** The whole agreement signed. */
+function isSignatureDone(status: string | null | undefined): boolean {
+  const s = (status ?? "").toLowerCase();
+  if (isSignaturePartial(s)) return false;
+  return s.includes("complete") || s.includes("signed");
+}
+
 function SignatureBadge({ status }: { status: string }) {
   const s = status.toLowerCase();
+  if (isSignaturePartial(s)) {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset bg-amber-50 text-amber-800 ring-amber-200">
+        Partly signed
+      </span>
+    );
+  }
   const tone = s.includes("sign") || s.includes("complete")
     ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
     : s.includes("bounce") || s.includes("fail")
