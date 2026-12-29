@@ -41,6 +41,7 @@ import {
   type SelectedAddOn,
 } from "@/lib/pricing";
 import { requireAdmin } from "@/lib/require-admin";
+import { fetchAllRows } from "@/lib/fetch-all";
 import { addDaysISO, formatMDY, todayPacificISO } from "@/lib/time";
 import { isTeamRole, requireTeamMember } from "@/lib/permissions";
 import { notifyStatusChange } from "@/lib/notify";
@@ -2278,6 +2279,32 @@ export async function updateStageStatusAction(
  * join clients at generation time); anything already generated or sent
  * keeps the old client's details until regenerated.
  */
+/**
+ * Every client's id and name, for the stage page's admin-only "Change
+ * client" picker. Loaded when the picker opens rather than with the
+ * page. The list grows without bound, so it pages past the 1000-row cap.
+ */
+export async function listClientOptionsAction(): Promise<
+  { ok: true; clients: { id: string; name: string }[] } | { ok: false; error: string }
+> {
+  await requireAdmin();
+  const supabase = await createClient();
+  try {
+    const clients = await fetchAllRows<{ id: string; name: string }>((from, to) =>
+      supabase
+        .from("clients")
+        .select("id, name")
+        .order("name")
+        .order("id")
+        .range(from, to),
+    );
+    return { ok: true, clients };
+  } catch (e) {
+    console.error("[listClientOptionsAction]", e);
+    return { ok: false, error: "Could not load the client list. Try again." };
+  }
+}
+
 export async function updateStageClientAction(
   stageId: string,
   clientId: string,

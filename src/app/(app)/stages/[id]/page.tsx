@@ -9,6 +9,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import { applyCrewHorizon, crewHorizonISO } from "@/lib/crew-horizon";
 import StageEditForm from "./StageEditForm";
 import {
@@ -64,7 +65,6 @@ import {
   isSignatureDone,
   signatureBadge,
 } from "@/lib/signature-status";
-import { fetchAllRows } from "@/lib/fetch-all";
 import PropertyDetailsFields from "@/components/PropertyDetailsFields";
 import { after } from "next/server";
 import { geocodeAddress, reverseGeocodeArea } from "@/lib/geocode";
@@ -84,21 +84,34 @@ export default async function StageDetailPage({
   const { id } = await params;
   const { edit, choice } = await searchParams;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const [{ data: me }, { data: stage }] = await Promise.all([
-    user
-      ? supabase.from("profiles").select("role").eq("id", user.id).single()
-      : Promise.resolve({ data: null }),
-    supabase
-      .from("stages")
-      .select("*, clients(id, name, email, phone)")
-      .eq("id", id)
-      .single(),
-  ]);
+  // Everything the page shell needs, at once: who is looking (shared
+  // with the layout), the stage, its checklist and the crew roster. The
+  // checklist and roster are read before the crew window below is
+  // checked; for a stage outside it nothing of theirs is sent.
+  const [viewer, { data: stage }, { data: tasks }, { data: rosterRows }] =
+    await Promise.all([
+      getViewer(),
+      supabase
+        .from("stages")
+        .select("*, clients(id, name, email, phone)")
+        .eq("id", id)
+        .single(),
+      supabase
+        .from("stage_tasks")
+        .select("id, title, is_done, position")
+        .eq("stage_id", id)
+        .order("position", { ascending: true }),
+      // Full stager roster for the editable Crew picker. Every team
+      // member can assign crew. First name to match the Plan page's
+      // chip style.
+      supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .in("role", ["stager", "lead_stager"])
+        .order("full_name", { ascending: true, nullsFirst: false }),
+    ]);
   if (!stage) notFound();
-  const isAdmin = me?.role === "admin";
+  const isAdmin = viewer.isAdmin;
   const editing = edit === "1" && isAdmin;
 
   // Crew only see upcoming stages / destages within the next few days.
@@ -110,53 +123,13 @@ export default async function StageDetailPage({
     stage.destage_date = visible.destage_date;
   }
 
-  // Parallel: photos, tasks, AND the crew-profile lookup. The crew
-  // fetch depends on `stage.assigned_stager_ids` (just resolved) so
-  // it can ride this Promise.all instead of waiting for the photos
-  // signing step to finish.
   const stageStagerIds: string[] = Array.isArray(stage.assigned_stager_ids)
     ? stage.assigned_stager_ids
     : [];
   const destageStagerIds: string[] = Array.isArray(stage.destage_stager_ids)
     ? stage.destage_stager_ids
     : [];
-  const allCrewIds = Array.from(
-    new Set([...stageStagerIds, ...destageStagerIds]),
-  );
-  // Only the queries needed for the page SHELL (header, crew, status)
-  // happen here. Photos / Payments / Extensions stream in via their
-  // own Suspense'd async components so the shell paints immediately
-  // after the Save redirect lands.
-  const [{ data: tasks }, { data: crew }] = await Promise.all([
-    supabase
-      .from("stage_tasks")
-      .select("id, title, is_done, position")
-      .eq("stage_id", id)
-      .order("position", { ascending: true }),
-    allCrewIds.length > 0
-      ? supabase
-          .from("profiles")
-          .select("id, full_name, email")
-          .in("id", allCrewIds)
-      : Promise.resolve({ data: [] as any[] }),
-  ]);
 
-  // Resolve crew UUIDs -> display names from the parallel fetch above.
-  const crewNameById = new Map<string, string>();
-  for (const p of (crew ?? []) as any[]) {
-    const full = (p.full_name ?? "").trim();
-    const fallback = (p.email ?? "").split("@")[0] || "Unnamed";
-    crewNameById.set(p.id, full || fallback);
-  }
-
-  // Full stager roster for the editable Crew picker. Every team member can
-  // now assign crew, so fetch the whole roster (not just already-assigned
-  // names). First name to match the Plan page's chip style.
-  const { data: rosterRows } = await supabase
-    .from("profiles")
-    .select("id, full_name, email")
-    .in("role", ["stager", "lead_stager"])
-    .order("full_name", { ascending: true, nullsFirst: false });
   const stagerRoster: { id: string; name: string }[] = (rosterRows ?? []).map(
     (p: any) => {
       const full = (p.full_name ?? "").trim();
@@ -167,19 +140,6 @@ export default async function StageDetailPage({
       };
     },
   );
-
-  // Full client list for the admin-only "Change client" control. The
-  // list grows without bound, so page past the 1000-row cap.
-  const allClients: { id: string; name: string }[] = isAdmin
-    ? await fetchAllRows((from, to) =>
-        supabase
-          .from("clients")
-          .select("id, name")
-          .order("name")
-          .order("id")
-          .range(from, to),
-      )
-    : [];
 
   // Miles-from-warehouse uses the cached lat/lng on the row. If it's
   // missing, we queue a background geocode (Next 16's after()) so the
@@ -238,7 +198,7 @@ export default async function StageDetailPage({
   }
   let milesFromWarehouse: number | null = null;
   if (stageLat != null && stageLng != null) {
-    const warehouse = await getWarehouseCoords();
+    const warehouse = getWarehouseCoords();
     if (warehouse) {
       milesFromWarehouse = haversineMiles(warehouse, { lat: stageLat, lng: stageLng });
     }
@@ -324,7 +284,6 @@ export default async function StageDetailPage({
                 <StageClientControl
                   stageId={id}
                   currentClientId={stage.clients?.id ?? null}
-                  clients={allClients}
                 />
               </>
             )}

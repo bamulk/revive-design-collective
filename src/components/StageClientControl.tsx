@@ -2,7 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
-import { updateStageClientAction } from "@/app/(app)/stages/actions";
+import {
+  listClientOptionsAction,
+  updateStageClientAction,
+} from "@/app/(app)/stages/actions";
 
 /**
  * Admin-only "Change" affordance next to the client name on the stage
@@ -15,13 +18,30 @@ import { updateStageClientAction } from "@/app/(app)/stages/actions";
 export default function StageClientControl({
   stageId,
   currentClientId,
-  clients,
 }: {
   stageId: string;
   currentClientId: string | null;
-  clients: { id: string; name: string }[];
 }) {
   const [open, setOpen] = useState(false);
+  // The client list is loaded the first time the picker opens, not with
+  // the page: most visits never change the client.
+  const [clients, setClients] = useState<{ id: string; name: string }[] | null>(
+    null,
+  );
+  const [loadingClients, setLoadingClients] = useState(false);
+
+  async function loadClients() {
+    setLoadingClients(true);
+    try {
+      const r = await listClientOptionsAction();
+      if (r.ok) setClients(r.clients);
+      else setError(r.error);
+    } catch {
+      setError("Could not load the client list. Check your connection and try again.");
+    } finally {
+      setLoadingClients(false);
+    }
+  }
   const [selected, setSelected] = useState(currentClientId ?? "");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +70,7 @@ export default function StageClientControl({
           setSelected(currentClientId ?? "");
           setError(null);
           setOpen(true);
+          if (clients === null && !loadingClients) loadClients();
         }}
         className="text-xs text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 underline decoration-dotted underline-offset-2"
       >
@@ -63,13 +84,13 @@ export default function StageClientControl({
       <select
         value={selected}
         onChange={(e) => setSelected(e.target.value)}
-        disabled={pending}
+        disabled={pending || clients === null}
         className="border border-slate-300 dark:border-slate-600 rounded-lg px-2 py-1.5 text-sm bg-white dark:bg-slate-900 max-w-[16rem]"
       >
         <option value="" disabled>
-          Pick a client…
+          {clients === null && loadingClients ? "Loading clients…" : "Pick a client…"}
         </option>
-        {clients.map((c) => (
+        {(clients ?? []).map((c) => (
           <option key={c.id} value={c.id}>
             {c.name}
           </option>
