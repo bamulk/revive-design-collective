@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/fetch-all";
+import { fetchIncome } from "@/lib/finance-income-fetch";
+import { incomeInYear } from "@/lib/finance-income";
+import { pacificYMD } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -13,11 +16,14 @@ export const dynamic = "force-dynamic";
  *   Month, Staging income, Extension income, Other income, Total income,
  *   <one column per expense category>, Total Expenses, Net
  *
- * Income is CASH BASIS from the payments ledger (stage_payments), so
- * each payment counts in the month it was actually received — a partial
- * payment in December and the balance in January land in different tax
- * years. Paid 30-day extension fees and standalone-invoice payments
- * (cleaning, furniture, split billing) are separate income columns.
+ * Income is CASH BASIS (lib/finance-income.ts, shared with the Finance
+ * page and the income register): each payment counts in the month it
+ * was actually received — a partial payment in December and the balance
+ * in January land in different tax years. Staging income is the stage
+ * payments ledger plus stages marked paid with no payment record; paid
+ * 30-day extension fees have their own column; "Other income" is paid
+ * arrival fees plus standalone-invoice payments (cleaning, furniture,
+ * split billing).
  *
  * Expenses are grouped by category; NULL categories show as
  * "Uncategorized" (matching the expense-register export). Admins only.
@@ -43,35 +49,17 @@ export async function GET(req: NextRequest) {
   const year =
     Number.isInteger(yearParam) && yearParam >= 2000 && yearParam <= 9999
       ? yearParam
-      : new Date().getFullYear();
+      : pacificYMD().year;
   const yearStart = `${year}-01-01`;
   const yearEnd = `${year}-12-31`;
 
-  // Paged fetches — expenses already exceed PostgREST's 1000-row cap
-  // for 2026, and an unbounded select silently truncates (wrong Total
+  // Paged fetch — expenses already exceed PostgREST's 1000-row cap for
+  // 2026, and an unbounded select silently truncates (wrong Total
   // Expenses / Net on a tax document). id-ordered so pages are stable.
-  // Extensions filter with .lt(next Jan 1): paid_at is timestamptz, so
-  // an .lte("…T23:59:59Z") bound drops fractional-second timestamps.
-  const [payments, extensions, expenses, invoicePayments] = await Promise.all([
-    fetchAllRows((from, to) =>
-      supabase
-        .from("stage_payments")
-        .select("amount, paid_at")
-        .gte("paid_at", yearStart)
-        .lte("paid_at", yearEnd)
-        .order("id")
-        .range(from, to),
-    ),
-    fetchAllRows((from, to) =>
-      supabase
-        .from("stage_extensions")
-        .select("amount, paid_at")
-        .not("paid_at", "is", null)
-        .gte("paid_at", yearStart)
-        .lt("paid_at", `${year + 1}-01-01`)
-        .order("id")
-        .range(from, to),
-    ),
+  // Income is the shared rows from lib/finance-income.ts — the same
+  // rows the Finance page and the income register use.
+  const [{ rows: allIncome }, expenses] = await Promise.all([
+    fetchIncome(supabase),
     fetchAllRows((from, to) =>
       supabase
         .from("expenses")
@@ -81,16 +69,8 @@ export async function GET(req: NextRequest) {
         .order("id")
         .range(from, to),
     ),
-    fetchAllRows((from, to) =>
-      supabase
-        .from("invoice_payments")
-        .select("amount, paid_at")
-        .gte("paid_at", yearStart)
-        .lte("paid_at", yearEnd)
-        .order("id")
-        .range(from, to),
-    ),
   ]);
+  const income = incomeInYear(allIncome, year);
 
   // Discover the full set of categories present so the report covers
   // them all (avoids missing rows when a new category gets added).
@@ -112,7 +92,7 @@ export async function GET(req: NextRequest) {
   type Bucket = {
     income: number; // staging payments received
     extIncome: number; // paid extension fees
-    otherIncome: number; // standalone-invoice payments
+    otherIncome: number; // paid arrival fees + standalone-invoice payments
     expensesByCategory: Map<string, number>;
   };
   const months: Bucket[] = Array.from({ length: 12 }, () => ({
@@ -122,22 +102,13 @@ export async function GET(req: NextRequest) {
     expensesByCategory: new Map(categories.map((c) => [c, 0])),
   }));
 
-  // stage_payments.paid_at is a plain date — slice the month straight
-  // out of the string so no timezone math can shift it.
-  for (const r of payments ?? []) {
-    const m = Number(String(r.paid_at).slice(5, 7)) - 1;
+  // Each income row's date is already the day received (YYYY-MM-DD).
+  for (const r of income) {
+    const m = Number(r.date.slice(5, 7)) - 1;
     if (m < 0 || m > 11) continue;
-    months[m].income += Number(r.amount ?? 0);
-  }
-  for (const r of extensions ?? []) {
-    const m = Number(String(r.paid_at).slice(5, 7)) - 1;
-    if (m < 0 || m > 11) continue;
-    months[m].extIncome += Number(r.amount ?? 0);
-  }
-  for (const r of invoicePayments ?? []) {
-    const m = Number(String(r.paid_at).slice(5, 7)) - 1;
-    if (m < 0 || m > 11) continue;
-    months[m].otherIncome += Number(r.amount ?? 0);
+    if (r.kind === "stage") months[m].income += r.amount;
+    else if (r.kind === "extension") months[m].extIncome += r.amount;
+    else months[m].otherIncome += r.amount;
   }
   for (const e of expenses ?? []) {
     const m = Number(e.date.slice(5, 7)) - 1;
