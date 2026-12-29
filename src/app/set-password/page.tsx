@@ -100,7 +100,15 @@ export default function SetPasswordPage() {
     // updateUser() fails with "Auth session missing!" once the
     // invite's short-lived access token expires — the server-side
     // path uses cookie-bound auth and is more resilient.
-    const res = await setPasswordAction(pw);
+    let res: Awaited<ReturnType<typeof setPasswordAction>>;
+    try {
+      res = await setPasswordAction(pw);
+    } catch {
+      // No answer (dropped connection): don't leave the button stuck.
+      setLoading(false);
+      setError("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
     setLoading(false);
     if (!res.ok) {
       setError(res.error);

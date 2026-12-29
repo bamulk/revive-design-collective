@@ -28,10 +28,18 @@ export default function PortalLoginPage() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const supabase = createClient();
-      const { data } = await supabase.auth.getUser();
+      // A failed check (no connection) shows the sign-in form rather
+      // than a spinner forever.
+      let email: string | false = false;
+      try {
+        const supabase = createClient();
+        const { data } = await supabase.auth.getUser();
+        email = data.user?.email ?? false;
+      } catch {
+        email = false;
+      }
       if (cancelled) return;
-      setSignedInAs(data.user?.email ?? false);
+      setSignedInAs(email);
     })();
     return () => {
       cancelled = true;
@@ -52,7 +60,14 @@ export default function PortalLoginPage() {
     setError(null);
     setPending(true);
     const fd = new FormData(e.currentTarget);
-    const res = await requestPortalLinkAction(null, fd);
+    let res: Awaited<ReturnType<typeof requestPortalLinkAction>>;
+    try {
+      res = await requestPortalLinkAction(null, fd);
+    } catch {
+      setPending(false);
+      setError("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
     setPending(false);
     if (!res.ok) {
       setError(res.error);
@@ -120,9 +135,9 @@ export default function PortalLoginPage() {
             <div className="flex items-start gap-2 text-sm bg-emerald-50 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-900/60 rounded-lg px-3 py-2.5">
               <Mail size={16} className="mt-0.5 shrink-0" />
               <span>
-                If <span className="font-medium">{email}</span> is on file,
-                we&rsquo;ve emailed you a sign-in link. Open the link on this
-                device to continue.
+                If <span className="font-medium">{email}</span>{" "}
+                is on file, we&rsquo;ve emailed you a sign-in link. Open the
+                link on this device to continue.
               </span>
             </div>
             <button

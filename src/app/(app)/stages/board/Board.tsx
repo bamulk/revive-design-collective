@@ -38,6 +38,14 @@ const COLUMNS: { key: string; label: string; accent: string }[] = [
 
 export default function Board({ initialStages }: { initialStages: BoardStage[] }) {
   const [stages, setStages] = useState(initialStages);
+  // Fresh server data (pull to refresh, a save elsewhere) replaces the
+  // local copy; before, the board kept showing what it first loaded.
+  const [loadedFrom, setLoadedFrom] = useState(initialStages);
+  if (initialStages !== loadedFrom) {
+    setLoadedFrom(initialStages);
+    setStages(initialStages);
+  }
+  const [dragError, setDragError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [, startTransition] = useTransition();
@@ -81,6 +89,7 @@ export default function Board({ initialStages }: { initialStages: BoardStage[] }
     if (!current || current.status === targetStatus) return;
 
     // Optimistic update
+    setDragError(null);
     setStages((prev) =>
       prev.map((s) => (s.id === stageId ? { ...s, status: targetStatus } : s))
     );
@@ -88,9 +97,12 @@ export default function Board({ initialStages }: { initialStages: BoardStage[] }
       try {
         await updateStageStatusAction(stageId, targetStatus);
       } catch (err) {
-        // revert on failure
+        // revert on failure, and say so
         setStages((prev) =>
           prev.map((s) => (s.id === stageId ? { ...s, status: current.status } : s))
+        );
+        setDragError(
+          `Couldn't move ${current.address}. It's back where it was; check your connection and try again.`,
         );
         console.error(err);
       }
@@ -132,6 +144,23 @@ export default function Board({ initialStages }: { initialStages: BoardStage[] }
           </span>
         )}
       </div>
+
+      {dragError && (
+        <div
+          role="alert"
+          className="mb-3 flex items-start justify-between gap-3 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2 text-sm text-rose-800 dark:text-rose-200"
+        >
+          <span>{dragError}</span>
+          <button
+            type="button"
+            onClick={() => setDragError(null)}
+            aria-label="Dismiss"
+            className="shrink-0 text-rose-700 dark:text-rose-300"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {/* Mobile: horizontal snap scroll. Desktop: grid */}
       <div className="-mx-4 sm:mx-0 overflow-x-auto sm:overflow-visible snap-x snap-mandatory sm:snap-none">
