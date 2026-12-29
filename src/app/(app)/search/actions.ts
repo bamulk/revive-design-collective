@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { applyCrewHorizonAll, crewHorizonISO } from "@/lib/crew-horizon";
+import { isTeamRole } from "@/lib/permissions";
 
 export type SearchHit = {
   type: "stage" | "estimate" | "client";
@@ -35,8 +36,10 @@ export async function universalSearchAction(
     .select("role")
     .eq("id", user.id)
     .single();
-  // Only internal team members reach the (app) shell, but double-check.
-  if (!me?.role) return [];
+  // Team members only (a signed-in portal client has no team role).
+  const role = me?.role;
+  if (!isTeamRole(role)) return [];
+  const isAdmin = role === "admin";
 
   // NOTE: inside PostgREST .or() filter strings the ilike wildcard is
   // `*` (not `%`). Using `%` here matches a literal percent → no hits.
@@ -46,20 +49,28 @@ export async function universalSearchAction(
     (Array.isArray(c) ? c[0]?.name : (c as { name?: string } | null)?.name) ??
     null;
 
-  // Active stages (by address/city).
+  // Active stages (by address/city). Crew can't find upcoming stages
+  // beyond the next few days; that is filtered IN the query, before the
+  // limit, so hidden stages can't use up the 8 places. A scheduled stage
+  // with no date fails `lte` and stays hidden, as in applyCrewHorizon.
+  const horizon = crewHorizonISO();
+  const matchText = `or(address.ilike.${like},city.ilike.${like})`;
   const { data: stageRowsAll } = await supabase
     .from("stages")
     .select("id, address, city, status, stage_date, destage_date, clients(name)")
     .neq("status", "estimate")
     .neq("status", "cancelled")
-    .or(`address.ilike.${like},city.ilike.${like}`)
+    .or(
+      isAdmin
+        ? `address.ilike.${like},city.ilike.${like}`
+        : `and(${matchText},or(status.neq.scheduled,stage_date.lte.${horizon}))`,
+    )
     .order("stage_date", { ascending: false })
     .limit(8);
-  // Crew can't find upcoming stages beyond the next few days.
-  const stageRows =
-    me.role === "admin"
-      ? (stageRowsAll ?? [])
-      : applyCrewHorizonAll((stageRowsAll ?? []) as any[], crewHorizonISO());
+  // Still applied after: it blanks a destage date past the horizon.
+  const stageRows = isAdmin
+    ? (stageRowsAll ?? [])
+    : applyCrewHorizonAll((stageRowsAll ?? []) as any[], horizon);
   for (const s of stageRows) {
     hits.push({
       type: "stage",

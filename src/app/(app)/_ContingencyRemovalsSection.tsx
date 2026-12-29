@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CalendarCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { applyCrewHorizonAll, crewHorizonISO } from "@/lib/crew-horizon";
 import CollapsibleSection from "@/components/CollapsibleSection";
 import { formatMDY, todayPacificISO } from "@/lib/time";
 
@@ -11,18 +12,25 @@ import { formatMDY, todayPacificISO } from "@/lib/time";
  * passed). Admins enter the date on the stage page; the section hides
  * itself when no stage has one.
  */
-export default async function ContingencyRemovalsSection() {
+export default async function ContingencyRemovalsSection({
+  isAdmin,
+}: {
+  isAdmin: boolean;
+}) {
   const supabase = await createClient();
   const { data: rows } = await supabase
     .from("stages")
     .select(
-      "id, address, city, contingency_removal_date, stage_date, clients(name)",
+      "id, address, city, status, contingency_removal_date, stage_date, destage_date, clients(name)",
     )
     .not("contingency_removal_date", "is", null)
     .in("status", ["scheduled", "staged"])
     .order("contingency_removal_date", { ascending: true });
 
-  const list = (rows ?? []) as any[];
+  // Crew: an upcoming stage past the next few days stays hidden here too.
+  const list = isAdmin
+    ? ((rows ?? []) as any[])
+    : applyCrewHorizonAll((rows ?? []) as any[], crewHorizonISO());
   if (list.length === 0) return null;
 
   // Day-diff against the Pacific calendar day (both parse as UTC

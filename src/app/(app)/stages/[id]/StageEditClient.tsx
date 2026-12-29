@@ -59,16 +59,17 @@ export function StageEditProvider({
   );
 }
 
-/** Shows `form` while editing, `readOnly` otherwise — instant client swap. */
+/** Shows `form` while editing, `readOnly` otherwise — instant client swap.
+ *  `form` is null for anyone who may not edit (it holds the prices). */
 export function StageDetailsSwitch({
   readOnly,
   form,
 }: {
   readOnly: ReactNode;
-  form: ReactNode;
+  form: ReactNode | null;
 }) {
   const { editing } = useStageEdit();
-  return <>{editing ? form : readOnly}</>;
+  return <>{editing && form != null ? form : readOnly}</>;
 }
 
 /** Renders its children only in read-only (viewing) mode. */

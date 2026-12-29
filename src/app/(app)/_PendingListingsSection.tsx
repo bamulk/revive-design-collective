@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { applyCrewHorizonAll, crewHorizonISO } from "@/lib/crew-horizon";
 import CollapsibleSection from "@/components/CollapsibleSection";
 import { formatMDY } from "@/lib/time";
 
@@ -14,12 +15,16 @@ import { formatMDY } from "@/lib/time";
  * Hidden entirely when nothing's pending. When the same address has
  * been staged more than once, only the most recent staging shows.
  */
-export default async function PendingListingsSection() {
+export default async function PendingListingsSection({
+  isAdmin,
+}: {
+  isAdmin: boolean;
+}) {
   const supabase = await createClient();
   const { data: rows } = await supabase
     .from("stages")
     .select(
-      "id, address, city, stage_date, destage_date, listing_status, listing_status_checked_at, listing_pending_notified_at, zillow_url, clients(name)",
+      "id, address, city, status, stage_date, destage_date, listing_status, listing_status_checked_at, listing_pending_notified_at, zillow_url, clients(name)",
     )
     .eq("status", "staged")
     .or(
@@ -32,8 +37,13 @@ export default async function PendingListingsSection() {
 
   // Dedupe by normalized address: keep the row with the most recent
   // stage_date so a property re-staged later doesn't show twice.
+  // Crew: a destage date past the next few days is blanked, as on every
+  // other stage list.
+  const visibleRows = isAdmin
+    ? ((rows ?? []) as any[])
+    : applyCrewHorizonAll((rows ?? []) as any[], crewHorizonISO());
   const byAddress = new Map<string, any>();
-  for (const r of (rows ?? []) as any[]) {
+  for (const r of visibleRows) {
     const key = String(r.address ?? "")
       .toLowerCase()
       .replace(/[^a-z0-9 ]+/g, " ")

@@ -128,9 +128,11 @@ export default function ArrivalIssuesCard({
                   className="accent-amber-600"
                 />
                 {ARRIVAL_FEE_REASONS[r].label}
-                <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                  ${ARRIVAL_FEE_REASONS[r].amount}
-                </span>
+                {isAdmin && (
+                  <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                    ${ARRIVAL_FEE_REASONS[r].amount}
+                  </span>
+                )}
               </label>
             );
           })}
@@ -157,7 +159,7 @@ export default function ArrivalIssuesCard({
               ) : (
                 <AlertTriangle size={14} />
               )}
-              Report · ${total} fee
+              {isAdmin ? `Report · $${total} fee` : "Report"}
             </button>
           </div>
         )}
@@ -243,7 +245,9 @@ function FeeRowItem({
         <div className="min-w-0">
           <div className="text-sm font-medium text-slate-900 dark:text-slate-100">
             {arrivalFeeLabels(fee.reasons).join(" + ")}{" "}
-            <span className="tabular-nums">· ${fee.amount.toFixed(2)}</span>
+            {isAdmin && (
+              <span className="tabular-nums">· ${fee.amount.toFixed(2)}</span>
+            )}
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400">
             Reported {formatMDY(new Date(fee.reported_at))}
