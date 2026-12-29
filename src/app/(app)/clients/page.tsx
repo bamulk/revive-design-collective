@@ -9,11 +9,12 @@ import { requireTeamMember } from "@/lib/permissions";
 export const dynamic = "force-dynamic";
 
 export default async function ClientsPage() {
-  await requireTeamMember();
   const supabase = await createClient();
   // Both lists grow without bound (the stages scan already includes
   // estimates, putting it right at the 1000-row cap) — page through.
-  const [clients, stageRows] = await Promise.all([
+  // The team check runs alongside; nothing is shown before it passes.
+  const [, clients, stageRows] = await Promise.all([
+    requireTeamMember(),
     fetchAllRows((from, to) =>
       supabase
         .from("clients")

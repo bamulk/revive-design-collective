@@ -1,5 +1,6 @@
 import { PlusCircle, Home as HomeIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import { applyCrewHorizonAll, crewHorizonISO, CREW_HORIZON_DAYS } from "@/lib/crew-horizon";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { PageHeader, LinkButton } from "@/components/ui";
@@ -17,29 +18,27 @@ export const dynamic = "force-dynamic";
  */
 export default async function CalendarPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: me } = user
-    ? await supabase.from("profiles").select("role").eq("id", user.id).single()
-    : { data: null };
-  const isAdmin = (me as { role?: string } | null)?.role === "admin";
-  // Every non-cancelled/estimate stage ever (~800 and growing) — page
-  // past the 1000-row cap.
-  const stages = await fetchAllRows((from, to) =>
+  // Who is looking, the stages and the manual calendar entries load
+  // together. Every non-cancelled/estimate stage ever (~800 and
+  // growing) — page past the 1000-row cap.
+  const [viewer, stages, { data: customRows }] = await Promise.all([
+    getViewer(),
+    fetchAllRows((from, to) =>
+      supabase
+        .from("stages")
+        .select("id, address, status, stage_date, destage_date, clients(name)")
+        .not("status", "in", "(cancelled,estimate)")
+        .order("id")
+        .range(from, to),
+    ),
+    // Manual (non-stage) entries — holidays, warehouse days, vacations.
     supabase
-      .from("stages")
-      .select("id, address, status, stage_date, destage_date, clients(name)")
-      .not("status", "in", "(cancelled,estimate)")
-      .order("id")
-      .range(from, to),
-  );
-
-  // Manual (non-stage) entries — holidays, warehouse days, vacations.
-  const { data: customRows } = await supabase
-    .from("calendar_events")
-    .select("id, title, event_date, end_date, note, created_by")
-    .order("event_date");
+      .from("calendar_events")
+      .select("id, title, event_date, end_date, note, created_by")
+      .order("event_date"),
+  ]);
+  const user = viewer.user;
+  const isAdmin = viewer.isAdmin;
   const customEvents: CalendarEvent[] = (customRows ?? []).map((e: any) => ({
     id: e.id,
     title: e.title,

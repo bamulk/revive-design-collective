@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CalendarDays, Home as HomeIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import { applyCrewHorizonAll, crewHorizonISO } from "@/lib/crew-horizon";
 import { PageHeader, LinkButton } from "@/components/ui";
 import MapView, { type MapStage } from "./MapView";
@@ -17,41 +18,39 @@ export const dynamic = "force-dynamic";
  */
 export default async function StagesMapPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: me } = user
-    ? await supabase.from("profiles").select("role").eq("id", user.id).single()
-    : { data: null };
-  const isAdmin = me?.role === "admin";
-
-  // Pull every active stage that has been geocoded. Estimates,
-  // cancelled, and completed rows are excluded — completed jobs
-  // historically clutter the view and aren't actionable.
-  const { data: allStages } = await supabase
-    .from("stages")
-    .select(
-      "id, address, city, status, stage_date, destage_date, lat, lng, clients(name)",
-    )
-    .neq("status", "estimate")
-    .neq("status", "cancelled")
-    .neq("status", "completed")
-    .not("lat", "is", null)
-    .not("lng", "is", null);
+  // Who is looking, the pinned stages and the count of all active
+  // stages load together.
+  const [viewer, { data: allStages }, { count: activeTotal }] =
+    await Promise.all([
+      getViewer(),
+      // Every active stage that has been geocoded. Estimates,
+      // cancelled, and completed rows are excluded — completed jobs
+      // historically clutter the view and aren't actionable.
+      supabase
+        .from("stages")
+        .select(
+          "id, address, city, status, stage_date, destage_date, lat, lng, clients(name)",
+        )
+        .neq("status", "estimate")
+        .neq("status", "cancelled")
+        .neq("status", "completed")
+        .not("lat", "is", null)
+        .not("lng", "is", null),
+      // Totals so the user knows how many addresses still need
+      // geocoding. Same status filter as above so the count is honest.
+      supabase
+        .from("stages")
+        .select("id", { count: "exact", head: true })
+        .neq("status", "estimate")
+        .neq("status", "cancelled")
+        .neq("status", "completed"),
+    ]);
+  const isAdmin = viewer.isAdmin;
 
   // Crew only see upcoming stages / destages within the next few days.
   const stages = isAdmin
     ? allStages
     : applyCrewHorizonAll((allStages ?? []) as any[], crewHorizonISO());
-
-  // Totals so the user knows how many addresses still need geocoding.
-  // Matches the same status filter as above so the count is honest.
-  const { count: activeTotal } = await supabase
-    .from("stages")
-    .select("id", { count: "exact", head: true })
-    .neq("status", "estimate")
-    .neq("status", "cancelled")
-    .neq("status", "completed");
 
   const cards: MapStage[] = (stages ?? []).map((s: any) => ({
     id: s.id,
@@ -65,7 +64,7 @@ export default async function StagesMapPage() {
     lng: Number(s.lng),
   }));
 
-  const warehouse = await getWarehouseCoords();
+  const warehouse = getWarehouseCoords();
   const pinned = cards.length;
   const missing = Math.max(0, (activeTotal ?? 0) - pinned);
 

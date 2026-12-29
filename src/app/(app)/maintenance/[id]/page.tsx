@@ -22,39 +22,28 @@ export default async function VehicleDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireTeamMember();
   const { id } = await params;
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: me } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user?.id ?? "")
-    .maybeSingle();
-  const isAdmin = me?.role === "admin";
-
-  const { data: vehicle } = await supabase
-    .from("vehicles")
-    .select("*")
-    .eq("id", id)
-    .single();
+  // The team check (which also says whether this is an admin), the
+  // vehicle, its service log and its issues load together; nothing is
+  // shown before the check passes.
+  const [{ isAdmin }, { data: vehicle }, { data: logs }, { data: issues }] =
+    await Promise.all([
+      requireTeamMember(),
+      supabase.from("vehicles").select("*").eq("id", id).single(),
+      supabase
+        .from("vehicle_service_logs")
+        .select("*")
+        .eq("vehicle_id", id)
+        .order("performed_on", { ascending: false }),
+      supabase
+        .from("vehicle_issues")
+        .select("*")
+        .eq("vehicle_id", id)
+        .order("created_at", { ascending: false }),
+    ]);
   if (!vehicle) notFound();
-
-  const [{ data: logs }, { data: issues }] = await Promise.all([
-    supabase
-      .from("vehicle_service_logs")
-      .select("*")
-      .eq("vehicle_id", id)
-      .order("performed_on", { ascending: false }),
-    supabase
-      .from("vehicle_issues")
-      .select("*")
-      .eq("vehicle_id", id)
-      .order("created_at", { ascending: false }),
-  ]);
 
   const openIssues = (issues ?? []).filter((i: any) => i.status === "open");
   const resolvedIssues = (issues ?? []).filter(

@@ -81,14 +81,8 @@ export default async function AvailabilityPage({
 }: {
   searchParams: Promise<{ stager?: string }>;
 }) {
-  const { userId } = await requireTeamMember();
+  const { userId, isAdmin } = await requireTeamMember();
   const supabase = await createClient();
-  const { data: me } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", userId)
-    .single();
-  const isAdmin = me?.role === "admin";
   const days = buildDays();
 
   // ---- Stager / lead-stager: edit your own ----
@@ -112,11 +106,17 @@ export default async function AvailabilityPage({
   }
 
   // ---- Admin: manage a stager's availability ----
-  const { data: stagerRows } = await supabase
-    .from("profiles")
-    .select("id, full_name, email")
-    .in("role", ["stager", "lead_stager"])
-    .order("full_name", { ascending: true, nullsFirst: false });
+  // The roster and the asked-for stager's schedule load together; the
+  // schedule is only used when that id is on the roster.
+  const { stager: requested } = await searchParams;
+  const [{ data: stagerRows }, requestedSchedule] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("id, full_name, email")
+      .in("role", ["stager", "lead_stager"])
+      .order("full_name", { ascending: true, nullsFirst: false }),
+    requested ? loadSchedule(supabase, requested) : null,
+  ]);
 
   const stagers: PickerStager[] = (stagerRows ?? []).map((p: any) => {
     const full = (p.full_name ?? "").trim();
@@ -124,14 +124,11 @@ export default async function AvailabilityPage({
     return { id: p.id, name: full || emailLocal };
   });
 
-  const { stager: requested } = await searchParams;
   const selectedId =
     requested && stagers.some((s) => s.id === requested) ? requested : null;
   const selected = stagers.find((s) => s.id === selectedId) ?? null;
 
-  const schedule = selectedId
-    ? await loadSchedule(supabase, selectedId)
-    : null;
+  const schedule = selectedId ? requestedSchedule : null;
 
   return (
     <div className="space-y-6">

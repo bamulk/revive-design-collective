@@ -81,16 +81,9 @@ export default async function TimeClockPage({
 }: {
   searchParams: Promise<{ week?: string }>;
 }) {
-  const { userId } = await requireTeamMember();
+  const { userId, isAdmin } = await requireTeamMember();
   const { week: weekParam } = await searchParams;
   const supabase = await createClient();
-
-  const { data: me } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", userId)
-    .maybeSingle();
-  const isAdmin = me?.role === "admin";
 
   const nowMs = Date.now();
   const todayP = todayPacificISO();
@@ -105,7 +98,9 @@ export default async function TimeClockPage({
   const since = `${addDaysYMD(weekStartP, -1)}T00:00:00Z`;
   const until = `${addDaysYMD(weekEndP, 2)}T00:00:00Z`;
 
-  const [{ data: myRows }, { data: openRow }] = await Promise.all([
+  // My entries, my open entry and (admins only) everyone's entries plus
+  // the team's names load together.
+  const [{ data: myRows }, { data: openRow }, adminRows] = await Promise.all([
     supabase
       .from("time_entries")
       .select("id, clock_in, clock_out, edited")
@@ -119,6 +114,18 @@ export default async function TimeClockPage({
       .eq("user_id", userId)
       .is("clock_out", null)
       .maybeSingle(),
+    isAdmin
+      ? Promise.all([
+          supabase
+            .from("time_entries")
+            .select("id, user_id, clock_in, clock_out, edited")
+            .gte("clock_in", since)
+            .lt("clock_in", until),
+          // Names for whoever has entries; every profile is read so it
+          // needn't wait for the entries to know whose.
+          supabase.from("profiles").select("id, full_name, email"),
+        ])
+      : null,
   ]);
 
   const open = (openRow as Entry | null) ?? null;
@@ -153,26 +160,17 @@ export default async function TimeClockPage({
     clockedIn: boolean;
     entries: Entry[];
   }[] = [];
-  if (isAdmin) {
-    const { data: all } = await supabase
-      .from("time_entries")
-      .select("id, user_id, clock_in, clock_out, edited")
-      .gte("clock_in", since)
-      .lt("clock_in", until);
+  if (isAdmin && adminRows) {
+    const [{ data: all }, { data: profs }] = adminRows;
     const teamRows = (all ?? []) as Entry[];
-    const ids = Array.from(new Set(teamRows.map((r) => r.user_id!)));
+    const ids = new Set(teamRows.map((r) => r.user_id!));
     const names = new Map<string, string>();
-    if (ids.length) {
-      const { data: profs } = await supabase
-        .from("profiles")
-        .select("id, full_name, email")
-        .in("id", ids);
-      for (const p of (profs ?? []) as any[]) {
-        names.set(
-          p.id,
-          (p.full_name?.trim() || p.email?.split("@")[0] || "Unknown"),
-        );
-      }
+    for (const p of (profs ?? []) as any[]) {
+      if (!ids.has(p.id)) continue;
+      names.set(
+        p.id,
+        (p.full_name?.trim() || p.email?.split("@")[0] || "Unknown"),
+      );
     }
     const per = new Map<string, (typeof perPersonList)[number]>();
     // teamRows are unordered; sort newest-first so each person's entries read

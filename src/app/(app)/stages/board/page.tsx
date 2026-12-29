@@ -1,5 +1,6 @@
 import { PlusCircle, LayoutList } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import { applyCrewHorizonAll, crewHorizonISO, CREW_HORIZON_DAYS } from "@/lib/crew-horizon";
 import { fetchAllRows } from "@/lib/fetch-all";
 import Board, { type BoardStage } from "./Board";
@@ -12,30 +13,36 @@ export const dynamic = "force-dynamic";
 
 export default async function StagesBoardPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: me } = user
-    ? await supabase.from("profiles").select("role").eq("id", user.id).single()
-    : { data: null };
-  const isAdmin = (me as { role?: string } | null)?.role === "admin";
-
+  // Who is looking, every stage and the task counts load together.
   // Sort newest first: latest stage_date wins, with brand-new cards that
   // don't have a stage_date yet bubbling to the top by created_at.
   // Every non-cancelled/estimate stage ever (~800 and growing), so page
   // past the 1000-row cap with a unique id tiebreaker.
-  const allStages = await fetchAllRows((from, to) =>
-    supabase
-      .from("stages")
-      .select(
-        "id, address, status, stage_date, destage_date, first_photo_storage_path, clients(name), created_at",
-      )
-      .not("status", "in", "(cancelled,estimate)")
-      .order("stage_date", { ascending: false, nullsFirst: true })
-      .order("created_at", { ascending: false })
-      .order("id")
-      .range(from, to),
-  );
+  // Task counts per stage come from the pre-aggregated view (~801 rows
+  // instead of scanning the whole stage_tasks table and counting here).
+  const [viewer, allStages, taskRows] = await Promise.all([
+    getViewer(),
+    fetchAllRows((from, to) =>
+      supabase
+        .from("stages")
+        .select(
+          "id, address, status, stage_date, destage_date, first_photo_storage_path, clients(name), created_at",
+        )
+        .not("status", "in", "(cancelled,estimate)")
+        .order("stage_date", { ascending: false, nullsFirst: true })
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+    fetchAllRows((from, to) =>
+      supabase
+        .from("stage_task_counts")
+        .select("stage_id, total, done")
+        .order("stage_id")
+        .range(from, to),
+    ),
+  ]);
+  const isAdmin = viewer.isAdmin;
   // Crew only see upcoming stages / destages within the next few days.
   const stages = isAdmin
     ? allStages
@@ -71,16 +78,6 @@ export default async function StagesBoardPage() {
     }
   }
 
-  // Task counts per stage from the pre-aggregated view (~801 rows
-  // instead of scanning the whole stage_tasks table and counting here).
-  // One row per stage, so this crosses 1000 alongside the stages table.
-  const taskRows = await fetchAllRows((from, to) =>
-    supabase
-      .from("stage_task_counts")
-      .select("stage_id, total, done")
-      .order("stage_id")
-      .range(from, to),
-  );
   const taskCounts = new Map<string, { done: number; total: number }>();
   for (const t of (taskRows ?? []) as any[]) {
     if (!stageIds.has(t.stage_id)) continue;

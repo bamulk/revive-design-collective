@@ -6,6 +6,7 @@ import {
   Map as MapIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import { applyCrewHorizonAll, crewHorizonISO, CREW_HORIZON_DAYS } from "@/lib/crew-horizon";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { PageHeader, LinkButton } from "@/components/ui";
@@ -19,27 +20,24 @@ import ScrollMemory from "@/components/ScrollMemory";
  */
 export default async function StagesPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: me } = user
-    ? await supabase.from("profiles").select("role").eq("id", user.id).single()
-    : { data: null };
-  const isAdmin = me?.role === "admin";
-
-  // Every non-estimate stage ever — pages past the 1000-row cap. The
-  // id tiebreaker keeps pagination stable when created_at ties.
-  const rows = await fetchAllRows((from, to) =>
-    supabase
-      .from("stages")
-      .select(
-        "id, address, city, status, stage_date, destage_date, amount, paid_at, clients(name)",
-      )
-      .neq("status", "estimate")
-      .order("created_at", { ascending: false })
-      .order("id")
-      .range(from, to),
-  );
+  // Who is looking and every non-estimate stage ever load together —
+  // pages past the 1000-row cap. The id tiebreaker keeps pagination
+  // stable when created_at ties.
+  const [viewer, rows] = await Promise.all([
+    getViewer(),
+    fetchAllRows((from, to) =>
+      supabase
+        .from("stages")
+        .select(
+          "id, address, city, status, stage_date, destage_date, amount, paid_at, clients(name)",
+        )
+        .neq("status", "estimate")
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to),
+    ),
+  ]);
+  const isAdmin = viewer.isAdmin;
 
   // Crew only see upcoming stages / destages within the next few days.
   const visibleRows = isAdmin

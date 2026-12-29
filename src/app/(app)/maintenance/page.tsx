@@ -16,11 +16,12 @@ type Vehicle = {
 };
 
 export default async function MaintenancePage() {
-  await requireTeamMember();
   const supabase = await createClient();
 
-  const [{ data: vehicles }, { data: logs }, { data: openIssues }] =
+  // The team check runs alongside; nothing is shown before it passes.
+  const [, { data: vehicles }, { data: logs }, { data: openIssues }] =
     await Promise.all([
+      requireTeamMember(),
       supabase
         .from("vehicles")
         .select("id, name, kind, current_mileage, position")

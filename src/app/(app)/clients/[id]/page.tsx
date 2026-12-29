@@ -3,6 +3,7 @@ import BackLink from "@/components/BackLink";
 import { notFound } from "next/navigation";
 import { CheckCircle2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import { updateClientAction, deleteClientAction } from "../actions";
 import PortalInviteButton from "@/components/PortalInviteButton";
 import ClientInfoForm from "@/components/ClientInfoForm";
@@ -21,8 +22,6 @@ export default async function ClientDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ from?: string }>;
 }) {
-
-  await requireTeamMember();
   const { id } = await params;
   const { from } = await searchParams;
   // Honor a "came from a stage" back-target so ← returns to the stage
@@ -34,45 +33,68 @@ export default async function ClientDetailPage({
       ? from
       : null;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: me } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user?.id ?? "")
-    .maybeSingle();
-  const isAdmin = me?.role === "admin";
-  const { data: client } = await supabase
-    .from("clients")
-    .select("*")
-    .eq("id", id)
-    .single();
+  // Who is looking (already known from the guard above), the client and
+  // their stages load together. The admin-only invoices and extensions
+  // start once the role is known and are never asked for anyone else.
+  type Rows = { data: any[] | null };
+  // requireTeamMember() redirects anyone not on the team; nothing below
+  // is shown before it has passed.
+  const viewerP = requireTeamMember().then(() => getViewer());
+  const clientP = supabase.from("clients").select("*").eq("id", id).single();
+  const stagesP: Promise<Rows> = Promise.resolve(
+    supabase
+      .from("stages")
+      .select(
+        "id, address, status, stage_date, destage_date, amount, paid_at, payment_method, invoice_generated_at",
+      )
+      .eq("client_id", id)
+      .order("created_at", { ascending: false }),
+  );
+  // Standalone invoices billed to this client (cleaning, furniture,
+  // split stage billing) — separate from the per-stage invoices above.
+  const invoicesP: Promise<Rows> = viewerP.then(
+    (v): PromiseLike<Rows> | Rows =>
+      v.isAdmin
+        ? supabase
+            .from("invoices")
+            .select("id, invoice_number, title, reference, total, status, invoice_date, sent_at")
+            .eq("client_id", id)
+            .order("invoice_date", { ascending: false })
+        : { data: [] },
+  );
+  // 30-day extensions across this client's stages — same data the
+  // client sees in their portal (date, amount, paid) plus the internal
+  // invoice-PDF link. Bounded per-client, so no pagination needed.
+  // Admins see every stage of the client, so the ids come straight
+  // from the stages query.
+  const extP: Promise<Rows> = Promise.all([viewerP, stagesP]).then(
+    ([v, { data: rows }]): PromiseLike<Rows> | Rows => {
+      const ids = (rows ?? []).map((s: any) => s.id);
+      return v.isAdmin && ids.length > 0
+        ? supabase
+            .from("stage_extensions")
+            .select("id, stage_id, extension_date, amount, paid_at, pdf_url")
+            .in("stage_id", ids)
+            .order("extension_date", { ascending: false })
+        : { data: [] };
+    },
+  );
+  const [
+    viewer,
+    { data: client },
+    { data: allStages },
+    { data: clientInvoices },
+    { data: extRows },
+  ] = await Promise.all([viewerP, clientP, stagesP, invoicesP, extP]);
+  const isAdmin = viewer.isAdmin;
 
   if (!client) notFound();
 
-  const { data: allStages } = await supabase
-    .from("stages")
-    .select(
-      "id, address, status, stage_date, destage_date, amount, paid_at, payment_method, invoice_generated_at",
-    )
-    .eq("client_id", id)
-    .order("created_at", { ascending: false });
   // Crew only see upcoming stages / destages within the next few days,
   // same as every other stage list.
   const stages = isAdmin
     ? allStages
     : applyCrewHorizonAll((allStages ?? []) as any[], crewHorizonISO());
-
-  // Standalone invoices billed to this client (cleaning, furniture,
-  // split stage billing) — separate from the per-stage invoices above.
-  const { data: clientInvoices } = isAdmin
-    ? await supabase
-        .from("invoices")
-        .select("id, invoice_number, title, reference, total, status, invoice_date, sent_at")
-        .eq("client_id", id)
-        .order("invoice_date", { ascending: false })
-    : { data: [] as any[] };
 
   // The invoice number is derived from the stage id + the date the
   // invoice was generated (INV-YYMMDD-XXXXXX) — same string that's on
@@ -100,18 +122,6 @@ export default async function ClientDetailPage({
         },
   );
 
-  // 30-day extensions across this client's stages — same data the
-  // client sees in their portal (date, amount, paid) plus the internal
-  // invoice-PDF link. Bounded per-client, so no pagination needed.
-  const stageIds = (stages ?? []).map((s: any) => s.id);
-  const { data: extRows } =
-    isAdmin && stageIds.length > 0
-      ? await supabase
-          .from("stage_extensions")
-          .select("id, stage_id, extension_date, amount, paid_at, pdf_url")
-          .in("stage_id", stageIds)
-          .order("extension_date", { ascending: false })
-      : { data: [] as any[] };
   const addressByStage = new Map(
     (stages ?? []).map((s: any) => [s.id, s.address as string]),
   );
