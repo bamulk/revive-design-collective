@@ -48,6 +48,7 @@ import {
 import { renderTermBody } from "@/lib/contract-pdf";
 import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
 import { logActivity } from "@/lib/activity-log";
+import { MAX_PHOTO_UPLOAD_BYTES } from "@/lib/photo-upload-limit";
 import { parseStagedRooms, stagedRoomLabels } from "@/lib/staged-rooms";
 import {
   coSignersPatchFromForm,
@@ -357,7 +358,8 @@ async function createStageCore(formData: FormData): Promise<string> {
   for (const f of photos) {
     if (f && typeof f !== "string" && f.size > 0) {
       try {
-        await saveStagePhoto(data.id, f, null);
+        const saved = await saveStagePhoto(data.id, f, null);
+        if (!saved.ok) console.error("Stage photo upload failed:", saved.error);
       } catch (e) {
         console.error("Stage photo upload failed:", e);
       }
@@ -1829,21 +1831,49 @@ export async function deleteStageAction(id: string) {
   redirect("/stages");
 }
 
+/**
+ * Result of a photo upload. Returned, never thrown: production hides a
+ * thrown message behind a generic one, and the uploader and the offline
+ * outbox need the reason (`code`) to decide between retry and give up.
+ */
+export type PhotoUploadResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: "no_file" | "too_large" | "upload_failed" | "save_failed";
+      error: string;
+    };
+
+/** Storage said the object is already there (409 / "already exists"). */
+function isAlreadyStored(err: unknown): boolean {
+  const e = err as { statusCode?: unknown; status?: unknown; message?: unknown };
+  if (String(e?.statusCode ?? e?.status ?? "") === "409") return true;
+  return /already exists|duplicate/i.test(String(e?.message ?? ""));
+}
+
 /** Upload a single photo file to storage + insert its metadata row. Shared
  *  by the New Stage batch upload and the per-stage upload form.
  *
  *  `clientKey` (from the offline outbox / uploader) makes the storage
- *  path deterministic so a RETRY of the same photo collides on upload
- *  ("resource already exists") instead of silently inserting a
- *  duplicate — flaky-connection re-sends and multi-tab drains then
- *  fail loudly and get treated as already-delivered. */
+ *  path deterministic, so a RETRY of the same photo lands on the same
+ *  object. If the object is already there, an earlier try got through:
+ *  that counts as success, and the row is added only if it is missing
+ *  (the earlier try may have stopped between the two steps).
+ *  `fresh` is false when nothing new was added. */
 async function saveStagePhoto(
   stageId: string,
   file: File,
   caption: string | null,
   clientKey?: string | null,
   kind: "listing" | "condition" = "listing",
-) {
+): Promise<{ ok: true; fresh: boolean } | Exclude<PhotoUploadResult, { ok: true }>> {
+  if (file.size > MAX_PHOTO_UPLOAD_BYTES) {
+    return {
+      ok: false,
+      code: "too_large",
+      error: `This photo is too large to upload (${(file.size / 1048576).toFixed(1)} MB; the limit is ${MAX_PHOTO_UPLOAD_BYTES / 1048576} MB).`,
+    };
+  }
   const supabase = await createClient();
   const {
     data: { user },
@@ -1856,7 +1886,29 @@ async function saveStagePhoto(
   const { error: upErr } = await supabase.storage
     .from("stage-photos")
     .upload(path, file, { contentType: file.type, upsert: false });
-  if (upErr) throw new Error(upErr.message);
+  if (upErr) {
+    if (!safeKey || !isAlreadyStored(upErr)) {
+      return {
+        ok: false,
+        code: "upload_failed",
+        error: `Couldn't store the photo: ${upErr.message}`,
+      };
+    }
+    const { data: existing, error: findErr } = await supabase
+      .from("stage_photos")
+      .select("id")
+      .eq("stage_id", stageId)
+      .eq("storage_path", path)
+      .limit(1);
+    if (findErr) {
+      return {
+        ok: false,
+        code: "save_failed",
+        error: `Couldn't save the photo: ${findErr.message}`,
+      };
+    }
+    if ((existing ?? []).length > 0) return { ok: true, fresh: false };
+  }
   const { error } = await supabase.from("stage_photos").insert({
     stage_id: stageId,
     storage_path: path,
@@ -1865,7 +1917,50 @@ async function saveStagePhoto(
     kind,
     uploaded_by: user?.id ?? null,
   });
-  if (error) throw new Error(error.message);
+  if (error) {
+    return {
+      ok: false,
+      code: "save_failed",
+      error: `Couldn't save the photo: ${error.message}`,
+    };
+  }
+  return { ok: true, fresh: true };
+}
+
+/** Shared body of the listing / condition photo upload actions. No
+ *  revalidatePath: that refreshed the stage page after EVERY photo; the
+ *  uploader and the outbox refresh once when their batch is done. */
+async function uploadPhotoFromForm(
+  stageId: string,
+  formData: FormData,
+  kind: "listing" | "condition",
+): Promise<PhotoUploadResult> {
+  try {
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) {
+      return { ok: false, code: "no_file", error: "No photo was received." };
+    }
+    const caption = (formData.get("caption") as string) || null;
+    const clientKey = (formData.get("client_key") as string) || null;
+    const saved = await saveStagePhoto(stageId, file, caption, clientKey, kind);
+    if (!saved.ok) return saved;
+    if (saved.fresh) {
+      const supabase = await createClient();
+      await logActivity(supabase, {
+        kind: "photo_added",
+        stageId,
+        details: kind === "condition" ? { count: 1, kind: "condition" } : { count: 1 },
+      });
+    }
+    return { ok: true };
+  } catch (e: unknown) {
+    console.error("[uploadPhotoFromForm]", stageId, e);
+    return {
+      ok: false,
+      code: "upload_failed",
+      error: e instanceof Error && e.message ? e.message : "Upload failed.",
+    };
+  }
 }
 
 /**
@@ -1946,20 +2041,12 @@ async function attachVideo(
   revalidatePath(`/stages/${stageId}`);
 }
 
-export async function uploadStagePhotoAction(stageId: string, formData: FormData) {
+export async function uploadStagePhotoAction(
+  stageId: string,
+  formData: FormData,
+): Promise<PhotoUploadResult> {
   await requireTeamMember();
-  const file = formData.get("file") as File | null;
-  const caption = (formData.get("caption") as string) || null;
-  const clientKey = (formData.get("client_key") as string) || null;
-  if (!file || file.size === 0) throw new Error("No file");
-  await saveStagePhoto(stageId, file, caption, clientKey);
-  const supabase = await createClient();
-  await logActivity(supabase, {
-    kind: "photo_added",
-    stageId,
-    details: { count: 1 },
-  });
-  revalidatePath(`/stages/${stageId}`);
+  return uploadPhotoFromForm(stageId, formData, "listing");
 }
 
 /** Upload a condition photo (before install / after destage). Kept out
@@ -1968,20 +2055,9 @@ export async function uploadStagePhotoAction(stageId: string, formData: FormData
 export async function uploadConditionPhotoAction(
   stageId: string,
   formData: FormData,
-) {
+): Promise<PhotoUploadResult> {
   await requireTeamMember();
-  const file = formData.get("file") as File | null;
-  const caption = (formData.get("caption") as string) || null;
-  const clientKey = (formData.get("client_key") as string) || null;
-  if (!file || file.size === 0) throw new Error("No file");
-  await saveStagePhoto(stageId, file, caption, clientKey, "condition");
-  const supabase = await createClient();
-  await logActivity(supabase, {
-    kind: "photo_added",
-    stageId,
-    details: { count: 1, kind: "condition" },
-  });
-  revalidatePath(`/stages/${stageId}`);
+  return uploadPhotoFromForm(stageId, formData, "condition");
 }
 
 export async function updateStageStatusAction(

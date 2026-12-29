@@ -10,16 +10,28 @@ import {
   AlertCircle,
   Play,
 } from "lucide-react";
+import { startTransition, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { compressImage } from "@/lib/image-compress";
-import { createClient } from "@/lib/supabase/client";
-import { addToOutbox, isNetworkError } from "@/lib/photo-outbox";
+import {
+  LIVE_UPLOAD_MS,
+  addToOutbox,
+  isNetworkError,
+  releaseFromUploader,
+  removeFromOutbox,
+} from "@/lib/photo-outbox";
+import { MAX_PHOTO_UPLOAD_BYTES } from "@/lib/photo-upload-limit";
+import type { PhotoUploadResult } from "@/app/(app)/stages/actions";
 
 /**
  * Auto-uploading multi-photo/-video picker for the stage detail page.
  *
  * Photos: pick → compress client-side (HEIC → JPEG, ≤1920px, q≈0.82) →
- * upload via the bound server action (small enough for Vercel's request
- * body limit).
+ * save to the offline outbox → upload via the bound server action
+ * (small enough for Vercel's request body limit) → remove from the
+ * outbox. A photo still too large after compression is refused with a
+ * clear message instead of being sent. The page refreshes once when the
+ * whole batch is done, not after each photo.
  *
  * Videos: too big to round-trip through a server action (Vercel caps the
  * request body at ~4.5 MB), so they upload DIRECTLY from the browser to
@@ -53,7 +65,7 @@ export default function StagePhotoUploader({
   stageId,
   kind = "listing",
 }: {
-  action: (formData: FormData) => Promise<void> | void;
+  action: (formData: FormData) => Promise<PhotoUploadResult | void> | void;
   /** Records a video already uploaded to Storage. Enables video picking. */
   videoAction?: (storagePath: string) => Promise<void> | void;
   /**
@@ -91,6 +103,23 @@ export default function StagePhotoUploader({
     // handled when we remove an item below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const router = useRouter();
+  // Batch bookkeeping: photos still in flight, and whether any landed.
+  // When the last one finishes, refresh the page once.
+  const inFlight = useRef(0);
+  const landed = useRef(false);
+  function startOne() {
+    inFlight.current += 1;
+  }
+  function finishOne(delivered: boolean) {
+    if (delivered) landed.current = true;
+    inFlight.current = Math.max(0, inFlight.current - 1);
+    if (inFlight.current === 0 && landed.current) {
+      landed.current = false;
+      startTransition(() => router.refresh());
+    }
+  }
 
   function newId() {
     return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -142,6 +171,9 @@ export default function StagePhotoUploader({
     const safe = rawFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
     const contentType = rawFile.type || "video/mp4";
     const supabasePath = `${stageId}/${Date.now()}-${safe}`;
+    // Loaded on first use: the Supabase browser client is large and most
+    // visits never upload a video.
+    const { createClient } = await import("@/lib/supabase/client");
     const supabase = createClient();
     // Where the bytes actually landed, so a failed metadata write can be
     // rolled back against the right store.
@@ -195,6 +227,17 @@ export default function StagePhotoUploader({
   }
 
   async function handleImage(rawFile: File) {
+    startOne();
+    let delivered = false;
+    try {
+      delivered = await uploadImage(rawFile);
+    } finally {
+      finishOne(delivered);
+    }
+  }
+
+  /** One photo, start to finish. True when it reached the server. */
+  async function uploadImage(rawFile: File): Promise<boolean> {
     const id = newId();
     // Lightweight preview based on the original file so the user sees
     // something immediately while compression runs.
@@ -217,13 +260,45 @@ export default function StagePhotoUploader({
         status: "error",
         error: e?.message || "Couldn't process this image.",
       });
-      return;
+      return false;
     }
 
-    // Plainly offline? Skip the doomed attempt and queue straight away.
+    // Still over the request limit (compression couldn't shrink it):
+    // the server would never see it, so say so instead of trying.
+    if (compressed.size > MAX_PHOTO_UPLOAD_BYTES) {
+      updateItem(id, {
+        status: "error",
+        error: `Too large to upload (${(compressed.size / 1048576).toFixed(1)} MB, limit ${MAX_PHOTO_UPLOAD_BYTES / 1048576} MB). Try a smaller copy.`,
+      });
+      return false;
+    }
+
+    // Saved to the outbox BEFORE the upload, so a dropped connection or
+    // a closed tab can't lose it. Marked live so the outbox drain leaves
+    // it to us while we try.
+    let inOutbox = false;
+    if (stageId) {
+      try {
+        await addToOutbox({
+          id,
+          stageId,
+          name: compressed.name,
+          type: compressed.type,
+          blob: compressed,
+          kind,
+          liveUntil: Date.now() + LIVE_UPLOAD_MS,
+        });
+        inOutbox = true;
+      } catch {
+        // IndexedDB unavailable (private mode) — upload without it.
+      }
+    }
+
+    // Plainly offline? Skip the doomed attempt; the outbox has it.
     if (stageId && typeof navigator !== "undefined" && !navigator.onLine) {
-      await queueForLater(id, compressed);
-      return;
+      if (inOutbox) await handToOutbox(id);
+      else await queueForLater(id, compressed);
+      return false;
     }
     updateItem(id, { file: compressed, status: "uploading" });
 
@@ -233,20 +308,46 @@ export default function StagePhotoUploader({
       // Stable key → deterministic storage path server-side, so a
       // retried upload (flaky link, outbox drain) can't duplicate.
       fd.set("client_key", id);
-      await action(fd);
-      // Success — drop from local state. The parent grid will refresh
-      // via revalidatePath inside the server action.
-      removeItem(id);
-    } catch (e: any) {
-      // Network-shaped failures go to the offline outbox instead of
-      // being lost — the photo uploads itself when signal returns.
-      if (stageId && isNetworkError(e)) {
-        await queueForLater(id, compressed);
-        return;
+      const res = await action(fd);
+      if (res && res.ok === false) {
+        // The server said no and why. Not left queued: the tile shows
+        // the reason, and "Save for later" can still queue it.
+        if (inOutbox) await removeFromOutbox(id).catch(() => {});
+        updateItem(id, { status: "error", error: res.error });
+        return false;
       }
+      if (inOutbox) await removeFromOutbox(id).catch(() => {});
+      // Success — drop from local state; the page refreshes once the
+      // whole batch is done.
+      removeItem(id);
+      return true;
+    } catch (e: any) {
+      // Network-shaped failures stay in the offline outbox — the photo
+      // uploads itself when signal returns.
+      if (stageId && isNetworkError(e)) {
+        if (inOutbox) await handToOutbox(id);
+        else await queueForLater(id, compressed);
+        return false;
+      }
+      if (inOutbox) await removeFromOutbox(id).catch(() => {});
       updateItem(id, {
         status: "error",
         error: e?.message || "Upload failed",
+      });
+      return false;
+    }
+  }
+
+  /** The photo is already in the outbox: let the drain take it over. */
+  async function handToOutbox(itemId: string) {
+    try {
+      await releaseFromUploader(itemId);
+      updateItem(itemId, { status: "queued" });
+      setTimeout(() => removeItem(itemId), 2500);
+    } catch {
+      updateItem(itemId, {
+        status: "error",
+        error: "No connection, and saving for later failed.",
       });
     }
   }
