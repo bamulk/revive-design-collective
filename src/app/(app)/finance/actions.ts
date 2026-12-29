@@ -1,21 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createHash } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/require-admin";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { parseBankOfAmericaCsv } from "@/lib/boa-csv";
 import { categorizeExpense } from "@/lib/expense-categorize";
-
-/** Stable hash for rows that don't carry a Reference Number from BoA. */
-function syntheticExternalId(
-  date: string,
-  amount: number,
-  description: string
-): string {
-  const key = `${date}|${amount.toFixed(2)}|${description.toLowerCase().replace(/\s+/g, " ").trim()}`;
-  return "boa:" + createHash("sha1").update(key).digest("hex").slice(0, 16);
-}
+import { importExternalIds } from "@/lib/boa-import-ids";
 
 export type ImportResult =
   | {
@@ -35,6 +26,8 @@ export type ImportResult =
 export async function importBoaCsvAction(
   csv: string
 ): Promise<ImportResult> {
+  // Outside the try so the redirect isn't swallowed as an error.
+  await requireAdmin();
   try {
     if (!csv || csv.length < 10) throw new Error("Paste the BoA CSV first");
     const supabase = await createClient();
@@ -50,27 +43,11 @@ export async function importBoaCsvAction(
       };
     }
 
-    // Pull existing external_ids so we can report duplicates accurately.
-    // A big paste (a year of activity) can match over 1000 rows, so page.
-    const ids = parsed.rows
-      .map((r) => r.externalId)
-      .filter((x): x is string => !!x);
-    let existing = new Set<string>();
-    if (ids.length > 0) {
-      const existingRows = await fetchAllRows((from, to) =>
-        supabase
-          .from("expenses")
-          .select("external_id")
-          .in("external_id", ids)
-          .order("external_id")
-          .range(from, to),
-      );
-      existing = new Set(
-        (existingRows ?? []).map((r) => r.external_id as string)
-      );
-    }
+    // One id per row; a repeat of an identical charge in this file gets
+    // an occurrence suffix so it is kept (see lib/boa-import-ids.ts).
+    const externalIds = importExternalIds(parsed.rows);
 
-    const payload = parsed.rows.map((r) => ({
+    const payload = parsed.rows.map((r, i) => ({
       date: r.date,
       amount: r.amount,
       description: r.description,
@@ -78,11 +55,10 @@ export async function importBoaCsvAction(
       // without manual review. See lib/expense-categorize.ts.
       category: categorizeExpense(r.description),
       source: "boa_csv",
-      // Fall back to a stable synthetic id when BoA didn't give us a
-      // Reference Number — that way re-pasting the same activity is a
-      // no-op instead of duplicating every row.
-      external_id:
-        r.externalId ?? syntheticExternalId(r.date, r.amount, r.description),
+      // BoA's Reference Number, else a stable synthetic id — that way
+      // re-pasting the same activity is a no-op instead of duplicating
+      // every row.
+      external_id: externalIds[i],
     }));
 
     // Use upsert on external_id (when present) so re-imports don't dupe.
@@ -116,6 +92,7 @@ export async function importBoaCsvAction(
 export type DeleteResult = { ok: true } | { ok: false; error: string };
 
 export async function deleteExpenseAction(id: string): Promise<DeleteResult> {
+  await requireAdmin();
   try {
     const supabase = await createClient();
     const { error } = await supabase.from("expenses").delete().eq("id", id);
@@ -128,6 +105,7 @@ export async function deleteExpenseAction(id: string): Promise<DeleteResult> {
 }
 
 export async function createExpenseAction(formData: FormData) {
+  await requireAdmin();
   const supabase = await createClient();
   const date = String(formData.get("date") || "").trim();
   const amountRaw = String(formData.get("amount") || "").trim();
@@ -158,11 +136,13 @@ export type RecategorizeResult =
   | { ok: false; error: string };
 
 /**
- * Replays the categorization rules over every expense. Useful after
- * tweaking lib/expense-categorize.ts (e.g. adding a new vendor) or to
- * categorize the historical rows imported before the rules existed.
+ * Runs the categorization rules over the expenses that have NO category
+ * yet (null, blank, or "Uncategorized"). A category already on a row,
+ * whether set by hand or by an earlier pass, is never overwritten.
+ * `total` is the number of uncategorized rows checked.
  */
 export async function recategorizeAllExpensesAction(): Promise<RecategorizeResult> {
+  await requireAdmin();
   try {
     const supabase = await createClient();
     // Expenses crossed 1000 rows in mid-2026 — an unbounded select here
@@ -179,10 +159,13 @@ export async function recategorizeAllExpensesAction(): Promise<RecategorizeResul
         .range(from, to),
     );
 
+    const uncategorized = (rows ?? []).filter((r) => {
+      const c = (r.category ?? "").trim();
+      return c === "" || c.toLowerCase() === "uncategorized";
+    });
+
     let updated = 0;
-    // Walk through and only write the rows whose category would change
-    // to keep the round-trips proportional to the work.
-    for (const r of rows ?? []) {
+    for (const r of uncategorized) {
       const next = categorizeExpense(r.description);
       if (r.category === next) continue;
       const { error } = await supabase
@@ -194,7 +177,7 @@ export async function recategorizeAllExpensesAction(): Promise<RecategorizeResul
     }
 
     revalidatePath("/finance");
-    return { ok: true, updated, total: rows?.length ?? 0 };
+    return { ok: true, updated, total: uncategorized.length };
   } catch (e: any) {
     return { ok: false, error: e?.message || "Recategorize failed" };
   }

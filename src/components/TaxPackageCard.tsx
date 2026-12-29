@@ -10,9 +10,11 @@ export type TaxYearStats = {
   stagingIncome: number;
   /** Paid 30-day extension fees received in the year. */
   extensionIncome: number;
+  /** Paid arrival fees + standalone-invoice payments received. */
+  otherIncome: number;
   /** Total expenses recorded for the year. */
   expenses: number;
-  /** Number of payment transactions (staging + extension). */
+  /** Number of payment transactions (staging, extension, other). */
   paymentCount: number;
   /** Number of expense rows. */
   expenseCount: number;
@@ -51,7 +53,8 @@ export default function TaxPackageCard({
 }) {
   const [year, setYear] = useState(defaultYear);
   const s = stats[year];
-  const gross = (s?.stagingIncome ?? 0) + (s?.extensionIncome ?? 0);
+  const gross =
+    (s?.stagingIncome ?? 0) + (s?.extensionIncome ?? 0) + (s?.otherIncome ?? 0);
   const net = gross - (s?.expenses ?? 0);
 
   const files = [

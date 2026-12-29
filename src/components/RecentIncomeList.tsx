@@ -7,7 +7,10 @@ import { Card } from "@/components/ui";
 import { formatMDY } from "@/lib/time";
 
 export type RecentIncomeRow = {
+  /** Unique per row (one stage can have several payments). */
   id: string;
+  /** The stage or invoice the money belongs to. */
+  href: string | null;
   address: string;
   amount: number;
   paid_at: string;
@@ -16,8 +19,8 @@ export type RecentIncomeRow = {
 };
 
 /**
- * Recent income panel on the Finance page. Shows the last paid stages
- * (newest first) with a quick search box so the admin can pull up a
+ * Recent income panel on the Finance page. Shows the last amounts
+ * received (newest first) with a quick search box so the admin can pull up a
  * specific client / property without scrolling.
  *
  * Filtering / sorting is purely client-side — keeps this component
@@ -89,7 +92,7 @@ export default function RecentIncomeList({
             {visible.map((s) => (
               <Link
                 key={s.id}
-                href={`/stages/${s.id}`}
+                href={s.href ?? "/finance"}
                 className="block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-3 shadow-sm"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -139,7 +142,7 @@ export default function RecentIncomeList({
                       </td>
                       <td className="p-3">
                         <Link
-                          href={`/stages/${s.id}`}
+                          href={s.href ?? "/finance"}
                           className="font-medium text-slate-900 dark:text-slate-100 hover:text-brand"
                         >
                           {s.address}

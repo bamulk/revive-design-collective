@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cronAuthFailure } from "@/lib/cron-auth";
 import { runPhotoReminderCheck, runCrewAssignmentReleaseCheck } from "@/lib/notify";
 import { runPaymentReminderCheck } from "@/lib/payment-reminders";
 import { runUnsignedContractCheck } from "@/lib/unsigned-alerts";
@@ -32,20 +33,8 @@ import { runUnsignedContractCheck } from "@/lib/unsigned-alerts";
 export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
-  const expected = process.env.CRON_SECRET;
-  if (!expected) {
-    console.error(
-      "[cron/reminders] CRON_SECRET is not set — refusing to run (fail closed).",
-    );
-    return NextResponse.json(
-      { ok: false, error: "CRON_SECRET not configured" },
-      { status: 503 },
-    );
-  }
-  const auth = req.headers.get("authorization") ?? "";
-  if (auth !== `Bearer ${expected}`) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const denied = cronAuthFailure(req, "reminders");
+  if (denied) return denied;
 
   let photos: unknown = null;
   let photosError: string | null = null;

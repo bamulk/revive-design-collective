@@ -470,13 +470,6 @@ export async function generateInvoicePdf(
   return await pdf.save();
 }
 
-/**
- * Short, readable invoice number derived from a stage ID and date so the
- * client sees something nicer than a UUID. Not guaranteed globally
- * unique on its own — pair with the stage_id in the DB if you need that.
- */
-export function invoiceNumberFor(stageId: string, invoiceDate: string): string {
-  const short = stageId.replace(/-/g, "").slice(0, 6).toUpperCase();
-  const datePart = invoiceDate.replace(/-/g, "").slice(2, 8); // YYMMDD
-  return `INV-${datePart}-${short}`;
-}
+// Moved to invoice-number.ts (no pdf-lib) so pages and tests can use it
+// without loading the PDF code; re-exported for existing imports.
+export { invoiceNumberFor } from "./invoice-number";

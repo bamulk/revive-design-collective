@@ -4,6 +4,7 @@ import OutstandingExtensionsList, {
   type OutstandingExtensionRow,
 } from "@/components/OutstandingExtensionsList";
 import BatchSendInvoicesButton from "@/components/BatchSendInvoicesButton";
+import { stageRecipient } from "@/lib/stage-recipient";
 
 /**
  * Outstanding extensions block on the dashboard — the 30-day-extension
@@ -12,38 +13,47 @@ import BatchSendInvoicesButton from "@/components/BatchSendInvoicesButton";
  * Suspense; admin-only (parent gates on isAdmin).
  *
  * amount > 0 mirrors the invoices section's internal-stage rule —
- * nothing billed means nothing outstanding.
+ * nothing billed means nothing outstanding. Extensions on estimates or
+ * cancelled stages aren't owed and are left out. An extension is paid
+ * whole (no part payments), so its amount is the balance left.
  */
 export default async function OutstandingExtensionsSection() {
   const supabase = await createClient();
   const { data: unpaid } = await supabase
     .from("stage_extensions")
     .select(
-      "id, stage_id, extension_date, amount, reminder_count, reminder_last_at, pdf_sent_at, stages(address, clients(id, name, email))",
+      "id, stage_id, extension_date, amount, reminder_count, reminder_last_at, pdf_sent_at, stages(address, status, homeowner_name, homeowner_email, clients(id, name, email))",
     )
     .is("paid_at", null)
     .gt("amount", 0)
     .order("extension_date", { ascending: true, nullsFirst: false });
 
-  const rows: OutstandingExtensionRow[] = (unpaid ?? []).map((x: any) => {
-    const stage = Array.isArray(x.stages) ? x.stages[0] : x.stages;
-    const client = Array.isArray(stage?.clients)
-      ? stage.clients[0]
-      : stage?.clients;
-    return {
-      id: x.id,
-      stage_id: x.stage_id,
-      address: stage?.address ?? "—",
-      client_id: client?.id ?? null,
-      client_name: client?.name ?? null,
-      client_email: client?.email ?? null,
-      pdf_sent_at: x.pdf_sent_at ?? null,
-      extension_date: x.extension_date ?? null,
-      amount: Number(x.amount ?? 0),
-      reminder_count: Number(x.reminder_count ?? 0),
-      reminder_last_at: x.reminder_last_at ?? null,
-    };
-  });
+  const rows: OutstandingExtensionRow[] = (unpaid ?? [])
+    .filter((x: any) => {
+      const stage = Array.isArray(x.stages) ? x.stages[0] : x.stages;
+      return stage?.status !== "estimate" && stage?.status !== "cancelled";
+    })
+    .map((x: any) => {
+      const stage = Array.isArray(x.stages) ? x.stages[0] : x.stages;
+      const client = Array.isArray(stage?.clients)
+        ? stage.clients[0]
+        : stage?.clients;
+      return {
+        id: x.id,
+        stage_id: x.stage_id,
+        address: stage?.address ?? "—",
+        client_id: client?.id ?? null,
+        client_name: client?.name ?? null,
+        // The seller's email when the agent handed the stage off — that's
+        // who the extension invoice goes to.
+        client_email: stage ? stageRecipient(stage).email : null,
+        pdf_sent_at: x.pdf_sent_at ?? null,
+        extension_date: x.extension_date ?? null,
+        amount: Number(x.amount ?? 0),
+        reminder_count: Number(x.reminder_count ?? 0),
+        reminder_last_at: x.reminder_last_at ?? null,
+      };
+    });
 
   const total = rows.reduce((sum, r) => sum + r.amount, 0);
 

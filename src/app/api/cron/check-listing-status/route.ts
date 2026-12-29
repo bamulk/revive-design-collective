@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { cronAuthFailure } from "@/lib/cron-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   fetchListingStatus,
@@ -33,13 +34,8 @@ const BREAKER_IN_A_ROW = 10;
 const QUOTA_RESERVE = 30;
 
 export async function GET(req: NextRequest) {
-  const expected = process.env.CRON_SECRET;
-  if (expected) {
-    const auth = req.headers.get("authorization") ?? "";
-    if (auth !== `Bearer ${expected}`) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-  }
+  const denied = cronAuthFailure(req, "check-listing-status");
+  if (denied) return denied;
   if (!process.env.RAPIDAPI_KEY) {
     return NextResponse.json(
       { ok: false, error: "RAPIDAPI_KEY not set" },

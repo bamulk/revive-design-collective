@@ -41,7 +41,7 @@ import {
   type SelectedAddOn,
 } from "@/lib/pricing";
 import { requireAdmin } from "@/lib/require-admin";
-import { addDaysISO, formatMDY } from "@/lib/time";
+import { addDaysISO, formatMDY, todayPacificISO } from "@/lib/time";
 import { isTeamRole, requireTeamMember } from "@/lib/permissions";
 import { notifyStatusChange } from "@/lib/notify";
 import {
@@ -52,6 +52,7 @@ import {
 } from "@/lib/stage-length";
 import { renderTermBody } from "@/lib/contract-pdf";
 import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
+import { offerResetPatch } from "@/lib/extension-offer";
 import { logActivity } from "@/lib/activity-log";
 import { parseStagedRooms, stagedRoomLabels } from "@/lib/staged-rooms";
 import {
@@ -948,7 +949,7 @@ export async function changeStageTermAction(
     const supabase = await createClient();
     const { data: stage, error } = await supabase
       .from("stages")
-      .select("id, stage_date, stage_length_days, signature_envelope_id")
+      .select("id, stage_date, destage_date, stage_length_days, signature_envelope_id")
       .eq("id", stageId)
       .single();
     if (error) throw new Error(error.message);
@@ -964,7 +965,12 @@ export async function changeStageTermAction(
     const newDestage = addDaysISO(String(stage.stage_date), days);
     const { error: upErr } = await supabase
       .from("stages")
-      .update({ stage_length_days: days, destage_date: newDestage })
+      .update({
+        stage_length_days: days,
+        destage_date: newDestage,
+        // A new destage date gets its own extension offer.
+        ...offerResetPatch(stage.destage_date, newDestage),
+      })
       .eq("id", stageId);
     if (upErr) throw new Error(upErr.message);
 
@@ -1369,7 +1375,7 @@ export async function generateInvoiceAction(
 }
 
 export type SendInvoiceResult =
-  | { ok: true; messageId: string }
+  | { ok: true; messageId: string; warning?: string }
   | { ok: false; error: string };
 
 /**
@@ -1402,7 +1408,7 @@ export async function sendInvoiceEmailAction(
     const r = await sendInvoiceEmailFor(supabase, stageId);
     revalidatePath(`/stages/${stageId}`);
     if (!r.ok) return { ok: false, error: r.error };
-    return { ok: true, messageId: r.messageId };
+    return { ok: true, messageId: r.messageId, ...(r.warning ? { warning: r.warning } : {}) };
   } catch (e: any) {
     console.error("sendInvoiceEmailAction failed:", e);
     return { ok: false, error: e?.message || "Send failed" };
@@ -1445,17 +1451,21 @@ export async function markPaidAction(
     } = await supabase.auth.getUser();
     if (!user) throw new Error("Not signed in");
 
-    const { data: stage } = await supabase
+    const { data: stage, error: stageErr } = await supabase
       .from("stages")
       .select("amount, paid_at")
       .eq("id", stageId)
       .single();
+    if (stageErr && stageErr.code !== "PGRST116") throw new Error(stageErr.message);
     if (!stage) throw new Error("Stage not found");
 
-    const { data: prior } = await supabase
+    // A failed read must stop here: treating it as "nothing paid yet"
+    // would record a second full payment.
+    const { data: prior, error: priorErr } = await supabase
       .from("stage_payments")
-      .select("amount")
+      .select("id, amount")
       .eq("stage_id", stageId);
+    if (priorErr) throw new Error(`Couldn't read payments: ${priorErr.message}`);
     const paidSoFar = (prior ?? []).reduce(
       (sum, p: any) => sum + Number(p.amount || 0),
       0,
@@ -1469,7 +1479,43 @@ export async function markPaidAction(
     const paidAtRaw = String(formData.get("paid_at") || "").trim();
     const paidAt = /^\d{4}-\d{2}-\d{2}$/.test(paidAtRaw)
       ? paidAtRaw
-      : new Date().toISOString().slice(0, 10);
+      : todayPacificISO();
+
+    // "Edit payment" on a paid invoice: change the date / method of the
+    // payment that paid it.
+    if (formData.get("edit") === "1" && stage.paid_at) {
+      const rows = prior ?? [];
+      if (rows.length > 1) {
+        return {
+          ok: false,
+          error: `This stage was paid in ${rows.length} payments. To change one, delete it in the Payments list below and record it again with the right date or method.`,
+        };
+      }
+      if (rows.length === 1) {
+        // The ledger trigger re-stamps stages.paid_at from this date.
+        const { error } = await supabase
+          .from("stage_payments")
+          .update({ paid_at: paidAt, method })
+          .eq("id", (rows[0] as any).id);
+        if (error) throw new Error(error.message);
+        const { error: mErr } = await supabase
+          .from("stages")
+          .update({ payment_method: method })
+          .eq("id", stageId);
+        if (mErr) throw new Error(mErr.message);
+      } else {
+        // Marked paid with no ledger row (a $0 stage, or a legacy one).
+        const { error } = await supabase
+          .from("stages")
+          .update({ paid_at: paidAt, payment_method: method })
+          .eq("id", stageId);
+        if (error) throw new Error(error.message);
+      }
+      revalidatePath(`/stages/${stageId}`);
+      revalidatePath("/");
+      revalidatePath("/finance");
+      return { ok: true };
+    }
 
     if (outstanding <= 0) {
       // Nothing to add to the payments ledger — either already paid in
@@ -1485,10 +1531,16 @@ export async function markPaidAction(
           .update({ paid_at: paidAt, payment_method: method })
           .eq("id", stageId);
         if (error) throw new Error(error.message);
-        await logActivity(supabase, {
-          kind: "payment_recorded",
-          stageId,
-          details: { amount: 0, method, paid_at: paidAt, via: "mark_paid" },
+        after(async () => {
+          try {
+            await logActivity(supabase, {
+              kind: "payment_recorded",
+              stageId,
+              details: { amount: 0, method, paid_at: paidAt, via: "mark_paid" },
+            });
+          } catch (e) {
+            console.error("[markPaidAction logActivity]", e);
+          }
         });
         revalidatePath(`/stages/${stageId}`);
         revalidatePath("/");
@@ -1506,10 +1558,16 @@ export async function markPaidAction(
     });
     if (error) throw new Error(error.message);
 
-    await logActivity(supabase, {
-      kind: "payment_recorded",
-      stageId,
-      details: { amount: outstanding, method, paid_at: paidAt, via: "mark_paid" },
+    after(async () => {
+      try {
+        await logActivity(supabase, {
+          kind: "payment_recorded",
+          stageId,
+          details: { amount: outstanding, method, paid_at: paidAt, via: "mark_paid" },
+        });
+      } catch (e) {
+        console.error("[markPaidAction logActivity]", e);
+      }
     });
 
     revalidatePath(`/stages/${stageId}`);
@@ -1523,8 +1581,10 @@ export async function markPaidAction(
 
 /**
  * "Unmark paid." Removes EVERY payment on the stage so it reverts to
- * unpaid (the trigger nullifies paid_at). Use per-payment delete from
- * the payments ledger to undo a single partial payment instead.
+ * unpaid (the trigger nullifies paid_at), and clears paid_at directly
+ * too — a stage marked paid with no ledger rows ($0 or legacy) has no
+ * trigger to do it. Use per-payment delete from the payments ledger to
+ * undo a single partial payment instead.
  */
 export async function unmarkPaidAction(stageId: string): Promise<MarkPaidResult> {
   try {
@@ -1535,6 +1595,11 @@ export async function unmarkPaidAction(stageId: string): Promise<MarkPaidResult>
       .delete()
       .eq("stage_id", stageId);
     if (error) throw new Error(error.message);
+    const { error: clearErr } = await supabase
+      .from("stages")
+      .update({ paid_at: null })
+      .eq("id", stageId);
+    if (clearErr) throw new Error(clearErr.message);
     revalidatePath(`/stages/${stageId}`);
     revalidatePath("/");
     return { ok: true };
@@ -1566,7 +1631,7 @@ export async function recordStagePaymentAction(
     const paidAtRaw = String(formData.get("paid_at") || "").trim();
     const paidAt = /^\d{4}-\d{2}-\d{2}$/.test(paidAtRaw)
       ? paidAtRaw
-      : new Date().toISOString().slice(0, 10);
+      : todayPacificISO();
     const methodRaw = String(formData.get("method") || "").toLowerCase();
     const allowed = ["check", "cash", "zelle", "card", "other"];
     const method = allowed.includes(methodRaw) ? methodRaw : null;
@@ -1582,10 +1647,16 @@ export async function recordStagePaymentAction(
     });
     if (error) throw new Error(error.message);
 
-    await logActivity(supabase, {
-      kind: "payment_recorded",
-      stageId,
-      details: { amount, method, paid_at: paidAt },
+    after(async () => {
+      try {
+        await logActivity(supabase, {
+          kind: "payment_recorded",
+          stageId,
+          details: { amount, method, paid_at: paidAt },
+        });
+      } catch (e) {
+        console.error("[recordStagePaymentAction logActivity]", e);
+      }
     });
 
     revalidatePath(`/stages/${stageId}`);
@@ -1776,6 +1847,8 @@ export async function updateStageAction(id: string, formData: FormData) {
       ...zillowPatch,
       ...extensionFeePatch,
       ...(coSignersPatch ?? {}),
+      // A new destage date gets its own extension offer.
+      ...(prev ? offerResetPatch(prev.destage_date, destageDate) : {}),
     })
     .eq("id", id);
   if (error) throw new Error(error.message);
@@ -2220,6 +2293,15 @@ export async function batchSendMissingInvoicesAction(): Promise<BatchSendResult>
     const failed: Array<{ address: string; error: string }> = [];
     for (const r of eligible.slice(0, CHUNK)) {
       const res = await sendInvoiceEmailFor(supabase, r.id);
+      if (res.ok && res.warning) {
+        // Emailed but not recorded: it would still look unsent and the
+        // next chunk would email it again. Stop and say so.
+        revalidatePath("/");
+        return {
+          ok: false,
+          error: `${r.address}: ${res.warning} Stopped after ${sent + 1} sent so nothing goes out twice.`,
+        };
+      }
       if (res.ok) {
         sent += 1;
       } else {
@@ -2256,7 +2338,7 @@ export async function batchSendMissingExtensionInvoicesAction(): Promise<BatchSe
     const { data: rows, error } = await supabase
       .from("stage_extensions")
       .select(
-        "id, extension_date, stage:stages(address, status, clients(email))",
+        "id, extension_date, stage:stages(address, status, homeowner_name, homeowner_email, clients(email))",
       )
       .is("paid_at", null)
       .gt("amount", 0)
@@ -2266,14 +2348,12 @@ export async function batchSendMissingExtensionInvoicesAction(): Promise<BatchSe
 
     const eligible = (rows ?? []).filter((r: any) => {
       const stage = Array.isArray(r.stage) ? r.stage[0] : r.stage;
-      const c = Array.isArray(stage?.clients)
-        ? stage.clients[0]
-        : stage?.clients;
+      // The payer: the seller on a handed-off stage, else the client.
       return (
         stage &&
         stage.status !== "cancelled" &&
         stage.status !== "estimate" &&
-        !!c?.email
+        !!stageRecipient(stage).email
       );
     });
 
@@ -2385,12 +2465,15 @@ export async function updateStageFieldAction(
     // (old destage == old stage + stage_length_days), bump destage to
     // keep the configured rental window. Skip if destage was set
     // independently.
+    const { data: prev } =
+      field === "stage_date" || field === "destage_date"
+        ? await supabase
+            .from("stages")
+            .select("stage_date, destage_date, stage_length_days")
+            .eq("id", stageId)
+            .single()
+        : { data: null };
     if (field === "stage_date" && v) {
-      const { data: prev } = await supabase
-        .from("stages")
-        .select("stage_date, destage_date, stage_length_days")
-        .eq("id", stageId)
-        .single();
       const oldStage = prev?.stage_date ?? null;
       const oldDestage = prev?.destage_date ?? null;
       const len = normalizeStageLength(prev?.stage_length_days ?? 60);
@@ -2401,6 +2484,10 @@ export async function updateStageFieldAction(
       if (wasAutoDerived) {
         patch.destage_date = defaultDestage(v, null, len);
       }
+    }
+    // A new destage date gets its own extension offer.
+    if (prev && "destage_date" in patch) {
+      Object.assign(patch, offerResetPatch(prev.destage_date, patch.destage_date as string | null));
     }
 
     const { error } = await supabase
@@ -2646,18 +2733,23 @@ export async function markExtensionPaidAction(
   extensionId: string,
   stageId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  // Outside the try so the redirect isn't swallowed as an error.
+  await requireAdmin();
   try {
     const supabase = await createClient();
-    const now = new Date().toISOString();
+    // Today's Pacific date at noon UTC (same as a manual extension's
+    // paid date), so it reads as the same day everywhere.
+    const paidAt = new Date(`${todayPacificISO()}T12:00:00Z`).toISOString();
     const { error } = await supabase
       .from("stage_extensions")
-      .update({ paid_at: now })
+      .update({ paid_at: paidAt })
       .eq("id", extensionId);
     if (error) throw new Error(error.message);
     await mirrorLatestExtensionToStage(stageId);
     revalidatePath(`/stages/${stageId}`);
     // Also used from the dashboard's Outstanding extensions section.
     revalidatePath("/");
+    revalidatePath("/finance");
     return { ok: true };
   } catch (e: any) {
     return { ok: false, error: e?.message || "Mark paid failed" };
@@ -2680,7 +2772,7 @@ export async function resendExtensionInvoiceAction(
     const { data: ext, error: extErr } = await supabase
       .from("stage_extensions")
       .select(
-        "id, stage_id, amount, extension_date, pdf_url, stage:stages(id, address, city, amount, bill_to, line_items, extension_fee, stage_date, destage_date, homeowner_name, homeowner_email, clients(name, email))",
+        "id, stage_id, amount, extension_date, pdf_url, created_at, stage:stages(id, address, city, amount, bill_to, line_items, extension_fee, stage_date, destage_date, extension_count, homeowner_name, homeowner_email, co_signers, secondary_recipient_name, secondary_recipient_email, clients(name, email))",
       )
       .eq("id", extensionId)
       .single();
@@ -2708,8 +2800,16 @@ export async function resendExtensionInvoiceAction(
       const { generateExtensionInvoice } = await import(
         "@/lib/extension-core"
       );
+      // Number it as THIS extension (-X<n>, n = its place among the
+      // stage's extensions), not as the next one.
+      const { count: earlier, error: countErr } = await supabase
+        .from("stage_extensions")
+        .select("id", { count: "exact", head: true })
+        .eq("stage_id", ext.stage_id)
+        .lt("created_at", (ext as any).created_at);
+      if (countErr) throw new Error(countErr.message);
       const { url } = await generateExtensionInvoice(
-        stage,
+        { ...(stage as any), extension_count: earlier ?? 0 },
         Number(ext.amount),
         throughDate,
       );
@@ -2731,6 +2831,7 @@ export async function resendExtensionInvoiceAction(
       newDestage: throughDate,
       amount: Number(ext.amount ?? 0),
       invoiceUrl: pdfUrl,
+      coSignerEmails: stageCoSigners(stage as any).map((c) => c.email),
     });
     if (!sent) {
       return { ok: false, error: "Email isn't configured on the server." };
@@ -2755,6 +2856,7 @@ export async function unmarkExtensionPaidAction(
   extensionId: string,
   stageId: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  await requireAdmin();
   try {
     const supabase = await createClient();
     const { error } = await supabase
@@ -2812,27 +2914,49 @@ export async function recordManualExtensionAction(
     paidAt?: string | null;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const supabase = await createClient();
+  // A live offer link, burned below so the client can't also accept it
+  // (that would bill this extension twice). Given back if nothing was
+  // recorded.
+  let burnedToken: string | null = null;
+  let prevConsumed: string | null = null;
+  let recorded = false;
   try {
     const amount = Number(input.amount);
     if (!Number.isFinite(amount) || amount <= 0) {
       return { ok: false, error: "Enter an extension amount." };
     }
     await requireAdmin();
-    const supabase = await createClient();
     // Pull stage + client for the PDF + email.
     const { data: stage, error: fetchErr } = await supabase
       .from("stages")
       .select(
-        "id, address, city, amount, bill_to, line_items, extension_fee, stage_date, destage_date, extension_count, homeowner_name, homeowner_email, clients(name, email)",
+        "id, address, city, amount, bill_to, line_items, extension_fee, stage_date, destage_date, extension_count, extension_token, extension_token_consumed, homeowner_name, homeowner_email, co_signers, secondary_recipient_name, secondary_recipient_email, clients(name, email)",
       )
       .eq("id", stageId)
       .single();
     if (fetchErr) throw new Error(fetchErr.message);
 
+    // Burn the live offer link first, atomically. If the client's own
+    // accept claimed it a moment ago, that's fine: this is the admin
+    // recording on purpose.
+    const liveToken = (stage as any)?.extension_token as string | null;
+    if (liveToken) {
+      const { data: burned, error: burnErr } = await supabase
+        .from("stages")
+        .update({ extension_token: null, extension_token_consumed: liveToken })
+        .eq("id", stageId)
+        .eq("extension_token", liveToken)
+        .select("id");
+      if (burnErr) throw new Error(burnErr.message);
+      if (burned && burned.length > 0) {
+        burnedToken = liveToken;
+        prevConsumed = (stage as any)?.extension_token_consumed ?? null;
+      }
+    }
+
     const paidAtIso = input.paid
-      ? input.paidAt
-        ? new Date(`${input.paidAt}T12:00:00Z`).toISOString()
-        : new Date().toISOString()
+      ? new Date(`${input.paidAt || todayPacificISO()}T12:00:00Z`).toISOString()
       : null;
 
     // The extension's through-date, computed once: saved on the row
@@ -2871,33 +2995,8 @@ export async function recordManualExtensionAction(
       .select("id")
       .single();
     if (insErr) throw new Error(insErr.message);
+    recorded = true;
     const extensionRowId: string | null = extRow?.id ?? null;
-
-    // Email the client. Best-effort.
-    if (pdfUrl && newDestage) {
-      try {
-        const { sendExtensionEmailToClient } = await import(
-          "@/lib/extension-core"
-        );
-        const recipient = stageRecipient(stage as any);
-        const sent = await sendExtensionEmailToClient({
-          clientName: recipient.name,
-          clientEmail: recipient.email,
-          address: (stage as any).address,
-          newDestage,
-          amount,
-          invoiceUrl: pdfUrl,
-        });
-        if (sent && extensionRowId) {
-          await supabase
-            .from("stage_extensions")
-            .update({ pdf_sent_at: new Date().toISOString() })
-            .eq("id", extensionRowId);
-        }
-      } catch (e) {
-        console.error("[recordManualExtension] email failed:", e);
-      }
-    }
 
     // Mirror rollup columns on stages.
     const patch: Record<string, unknown> = {
@@ -2908,16 +3007,62 @@ export async function recordManualExtensionAction(
     };
     if (input.newDestageDate) {
       patch.destage_date = input.newDestageDate;
+      // A new destage date gets its own extension offer.
+      Object.assign(
+        patch,
+        offerResetPatch((stage as any)?.destage_date, input.newDestageDate),
+      );
     }
     const { error } = await supabase
       .from("stages")
       .update(patch)
       .eq("id", stageId);
     if (error) throw new Error(error.message);
+
+    // Email the payer after the response (best-effort, as before: the
+    // row shows "not sent" and can be resent if it fails).
+    if (pdfUrl && newDestage) {
+      const url = pdfUrl;
+      const through = newDestage;
+      after(async () => {
+        try {
+          const { sendExtensionEmailToClient } = await import(
+            "@/lib/extension-core"
+          );
+          const recipient = stageRecipient(stage as any);
+          const sent = await sendExtensionEmailToClient({
+            clientName: recipient.name,
+            clientEmail: recipient.email,
+            address: (stage as any).address,
+            newDestage: through,
+            amount,
+            invoiceUrl: url,
+            coSignerEmails: stageCoSigners(stage as any).map((c) => c.email),
+          });
+          if (sent && extensionRowId) {
+            await supabase
+              .from("stage_extensions")
+              .update({ pdf_sent_at: new Date().toISOString() })
+              .eq("id", extensionRowId);
+          }
+        } catch (e) {
+          console.error("[recordManualExtension] email failed:", e);
+        }
+      });
+    }
+
     revalidatePath(`/stages/${stageId}`);
     revalidatePath("/finance");
     return { ok: true };
   } catch (e: any) {
+    if (burnedToken && !recorded) {
+      await supabase
+        .from("stages")
+        .update({ extension_token: burnedToken, extension_token_consumed: prevConsumed })
+        .eq("id", stageId)
+        .is("extension_token", null)
+        .eq("extension_token_consumed", burnedToken);
+    }
     return { ok: false, error: e?.message || "Record extension failed" };
   }
 }
@@ -3125,7 +3270,7 @@ export async function approveFeeInvoiceAction(
     .eq("id", feeId)
     .eq("status", "pending")
     .select(
-      "id, stage_id, reasons, note, amount, pdf_url, invoice_number, stage:stages(address, signature_completed_at, agreement_fee_initials, homeowner_name, homeowner_email, clients(name, email))",
+      "id, stage_id, reasons, note, amount, pdf_url, invoice_number, stage:stages(address, signature_completed_at, agreement_fee_initials, homeowner_name, homeowner_email, co_signers, secondary_recipient_name, secondary_recipient_email, clients(name, email))",
     )
     .maybeSingle();
   if (claimErr) return { ok: false, error: claimErr.message };
@@ -3172,9 +3317,22 @@ export async function approveFeeInvoiceAction(
       .from("profiles")
       .select("email")
       .eq("role", "admin");
+    // CC every co-signer, the same way stage invoices do.
+    const cc = Array.from(
+      new Set(
+        stageCoSigners((stage as any) ?? null)
+          .map((c) => c.email)
+          .filter((e) => e !== clientEmail.toLowerCase()),
+      ),
+    );
     const bcc = (admins ?? [])
       .map((a: any) => a.email as string | null)
-      .filter((e): e is string => !!e && e.toLowerCase() !== clientEmail.toLowerCase())
+      .filter(
+        (e): e is string =>
+          !!e &&
+          e.toLowerCase() !== clientEmail.toLowerCase() &&
+          !cc.includes(e.toLowerCase()),
+      )
       .slice(0, 50);
 
     const subject = `Additional fee invoice for ${address} — Revive Design Collective`;
@@ -3197,6 +3355,7 @@ export async function approveFeeInvoiceAction(
 
     await sendEmail({
       to: clientEmail,
+      ...(cc.length > 0 ? { cc } : {}),
       ...(bcc.length > 0 ? { bcc } : {}),
       subject,
       text,

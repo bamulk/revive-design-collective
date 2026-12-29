@@ -10,7 +10,12 @@ import { normalizeStageLength } from "@/lib/stage-length";
 import { DEFAULT_TEMPLATE, type ContractTemplate, type ContractTerm } from "./contract-template";
 import { buildStagePricing } from "@/lib/stage-pricing";
 import { stagedRoomsSummary } from "@/lib/staged-rooms";
-import { generateInvoicePdf, invoiceNumberFor } from "./invoice-pdf";
+import { generateInvoicePdf } from "./invoice-pdf";
+import {
+  invoiceNumberFor,
+  newInvoiceGeneratedAt,
+  stageInvoiceDate,
+} from "./invoice-number";
 import { PAYMENT_METHOD_TERMS } from "@/lib/custom-invoice";
 import {
   extensionFee,
@@ -18,17 +23,27 @@ import {
   extensionPricePhrase,
 } from "@/lib/extension-fee";
 
+/**
+ * Build the stage invoice PDF from the stage as it is now, upload it,
+ * and point stages.invoice_pdf_url at it.
+ *
+ * When a PDF is already on file this is a REVISION of that invoice: it
+ * keeps the same invoice number and invoice date (both come from
+ * invoice_generated_at, which is then left alone) and only the content
+ * changes. A brand-new invoice (no PDF on file) is dated today, Pacific.
+ */
 export async function generateInvoiceFor(
   supabase: SupabaseClient,
   stageId: string
 ): Promise<{ url: string }> {
-  const { data: stage } = await supabase
+  const { data: stage, error: stageErr } = await supabase
     .from("stages")
     .select(
-      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, bill_to, homeowner_name, homeowner_email, client:clients(name, email, address)"
+      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, bill_to, homeowner_name, homeowner_email, invoice_pdf_url, invoice_generated_at, client:clients(name, email, address)"
     )
     .eq("id", stageId)
     .single();
+  if (stageErr && stageErr.code !== "PGRST116") throw new Error(stageErr.message);
   if (!stage) throw new Error("Stage not found");
   const client = Array.isArray(stage.client) ? stage.client[0] : stage.client;
   if (!client) throw new Error("This stage has no client");
@@ -64,7 +79,13 @@ export async function generateInvoiceFor(
   });
   const lineItems = pricing.lineItems;
 
-  const today = new Date().toISOString().slice(0, 10);
+  // Same number + date as the invoice already on file; else a new one.
+  const existingGeneratedAt =
+    (stage as any).invoice_pdf_url && (stage as any).invoice_generated_at
+      ? String((stage as any).invoice_generated_at)
+      : null;
+  const generatedAt = existingGeneratedAt ?? newInvoiceGeneratedAt();
+  const today = stageInvoiceDate(generatedAt);
   const invoiceNumber = invoiceNumberFor(stage.id, today);
   const invoiceTotal = pricing.total;
 
@@ -152,13 +173,16 @@ export async function generateInvoiceFor(
     .from("contracts")
     .getPublicUrl(path);
 
-  await supabase
+  const { error: saveErr } = await supabase
     .from("stages")
     .update({
       invoice_pdf_url: urlData.publicUrl,
-      invoice_generated_at: new Date().toISOString(),
+      ...(existingGeneratedAt ? {} : { invoice_generated_at: generatedAt }),
     })
     .eq("id", stage.id);
+  if (saveErr) {
+    throw new Error(`Invoice PDF made but not saved: ${saveErr.message}`);
+  }
 
   return { url: urlData.publicUrl };
 }

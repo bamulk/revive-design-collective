@@ -15,6 +15,17 @@ import TaxPackageCard, {
   type TaxYearStats,
 } from "@/components/TaxPackageCard";
 import { fetchAllRows } from "@/lib/fetch-all";
+import { fetchIncome } from "@/lib/finance-income-fetch";
+import {
+  incomeBetween,
+  incomeByMonth,
+  incomeInYear,
+  incomeSplit,
+  ledgerTotals,
+  stageBalance,
+  sumIncome,
+} from "@/lib/finance-income";
+import { addDaysISO, pacificYMD, todayPacificISO } from "@/lib/time";
 import PlaidSection from "./_PlaidSection";
 
 function categoryTone(
@@ -57,9 +68,9 @@ type MonthBucket = {
   expense: number;
   /**
    * Expected (still-uncollected) revenue for work staged this month —
-   * the billed amount of non-cancelled stages with stage_date in the
-   * month that haven't been paid yet. Drawn as a grey cap on top of
-   * the collected income bar.
+   * what is still owed (price less part payments) on non-cancelled
+   * stages with stage_date in the month that haven't been paid yet.
+   * Drawn as a grey cap on top of the collected income bar.
    */
   expected: number;
   /**
@@ -100,12 +111,12 @@ function fmtMoney(n: number): string {
   });
 }
 
-/** Builds a series of N months ending at the current month. */
+/** Builds a series of N months ending at the current (Pacific) month. */
 function buildMonths(count: number): MonthBucket[] {
-  const now = new Date();
+  const now = pacificYMD();
   const result: MonthBucket[] = [];
   for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(Date.UTC(now.getFullYear(), now.getMonth() - i, 1));
+    const d = new Date(Date.UTC(now.year, now.month - 1 - i, 1));
     const key = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}`;
     result.push({
       key,
@@ -129,14 +140,14 @@ export default async function FinancePage() {
   // rows in mid-2026 and an unbounded select silently truncated the
   // dashboard + exports. Each query orders by a unique key (id) so
   // pagination is stable.
-  const [paidStages, expenses, stageDateRows, paidExtensions, allPayments, invoicePayments] =
+  const [paidStages, expenses, stageDateRows, income] =
     await Promise.all([
+      // Stages marked paid — only for "Avg per paid stage" (a price
+      // average, not income; income comes from `income` below).
       fetchAllRows((from, to) =>
         supabase
           .from("stages")
-          .select(
-            "id, address, amount, paid_at, payment_method, clients(name)",
-          )
+          .select("id, amount, paid_at")
           .not("paid_at", "is", null)
           .order("id")
           .range(from, to),
@@ -161,75 +172,49 @@ export default async function FinancePage() {
           .order("id")
           .range(from, to),
       ),
-      // Paid 30-day extension fees — real revenue that used to be
-      // invisible to this page (tracked only in stage_extensions).
-      fetchAllRows((from, to) =>
-        supabase
-          .from("stage_extensions")
-          .select("id, amount, paid_at")
-          .not("paid_at", "is", null)
-          .order("id")
-          .range(from, to),
-      ),
-      // The payments ledger — the tax package's cash-basis income source
-      // (each payment on the date it was actually received).
-      fetchAllRows((from, to) =>
-        supabase
-          .from("stage_payments")
-          .select("id, amount, paid_at")
-          .order("id")
-          .range(from, to),
-      ),
-      // Standalone invoices (cleaning, furniture, split billing) — paid
-      // through their own ledger, counted on the date received.
-      fetchAllRows((from, to) =>
-        supabase
-          .from("invoice_payments")
-          .select("id, amount, paid_at")
-          .order("id")
-          .range(from, to),
-      ),
+      // Every amount received, on the day received (stage payments,
+      // stages marked paid with no payment record, paid extensions,
+      // paid arrival fees, standalone-invoice payments). The same rows
+      // both CSV exports use — see lib/finance-income.ts.
+      fetchIncome(supabase),
     ]);
+  const incomeRows = income.rows;
+  const paidByStage = ledgerTotals(income.sources.stagePayments);
 
-  // Recent income — last 30 paid stages, newest first. Used by the
-  // RecentIncomeList component below the bar chart. Sorted client-side
-  // because the totals math above doesn't care about order.
-  const recentIncome: RecentIncomeRow[] = (paidStages ?? [])
-    .filter((s: any) => !!s.paid_at)
-    .sort((a: any, b: any) =>
-      String(b.paid_at).localeCompare(String(a.paid_at)),
-    )
+  // Recent income — the last 30 amounts received, newest first.
+  const recentIncome: RecentIncomeRow[] = [...incomeRows]
+    .reverse()
     .slice(0, 30)
-    .map((s: any) => ({
-      id: s.id,
-      address: s.address,
-      amount: Number(s.amount ?? 0),
-      paid_at: s.paid_at,
-      payment_method: s.payment_method,
-      client_name: s.clients?.name ?? null,
+    .map((r) => ({
+      id: r.key,
+      href: r.stageId
+        ? `/stages/${r.stageId}`
+        : r.invoiceId
+          ? `/invoices/${r.invoiceId}`
+          : null,
+      address:
+        r.property ||
+        (r.kind === "invoice" ? r.note || "Invoice" : "—"),
+      amount: r.amount,
+      paid_at: r.date,
+      payment_method:
+        r.method ||
+        (r.kind === "extension"
+          ? "extension"
+          : r.kind === "fee"
+            ? "arrival fee"
+            : null),
+      client_name: r.client || null,
     }));
 
   // Last 12 months for the bar chart.
   const months = buildMonths(12);
   const monthMap = new Map(months.map((m) => [m.key, m]));
 
-  for (const row of paidStages ?? []) {
-    if (!row.paid_at) continue;
-    const key = monthKey(String(row.paid_at));
-    const bucket = monthMap.get(key);
-    if (bucket) bucket.income += Number(row.amount ?? 0);
-  }
-  // Paid extension fees count as income in the month they were paid.
-  for (const row of paidExtensions ?? []) {
-    const key = monthKey(String(row.paid_at));
-    const bucket = monthMap.get(key);
-    if (bucket) bucket.income += Number(row.amount ?? 0);
-  }
-  // Standalone-invoice payments likewise.
-  for (const row of invoicePayments ?? []) {
-    const key = monthKey(String(row.paid_at));
-    const bucket = monthMap.get(key);
-    if (bucket) bucket.income += Number(row.amount ?? 0);
+  // Income in the month it was received.
+  for (const r of incomeRows) {
+    const bucket = monthMap.get(monthKey(r.date));
+    if (bucket) bucket.income += r.amount;
   }
   for (const row of expenses ?? []) {
     const key = monthKey(row.date);
@@ -248,32 +233,24 @@ export default async function FinancePage() {
     bucket.billed += Number(row.amount ?? 0);
     // Unpaid billed work also counts toward expected revenue (the
     // cash-flow view: money still to collect for the month).
-    if (!row.paid_at) {
-      bucket.expected += Number(row.amount ?? 0);
-    }
+    // Part payments already received are not still expected.
+    bucket.expected += stageBalance(
+      row.amount,
+      paidByStage.get(row.id) ?? 0,
+      row.paid_at,
+    );
   }
 
   // YTD totals.
-  const year = new Date().getFullYear();
-  let ytdIncome = 0;
+  const year = pacificYMD().year;
+  const ytdIncome = sumIncome(incomeInYear(incomeRows, year));
   let ytdExpense = 0;
-  // Stage income WITHOUT extensions — the "Avg per paid stage" stat
-  // divides by paid-stage count, so extension fees would inflate it.
+  // "Avg per paid stage" is the average price of the stages marked paid
+  // this year (their billed amount; extension fees left out).
   let ytdStageIncome = 0;
   for (const row of paidStages ?? []) {
     if (row.paid_at && String(row.paid_at).startsWith(`${year}-`)) {
-      ytdIncome += Number(row.amount ?? 0);
       ytdStageIncome += Number(row.amount ?? 0);
-    }
-  }
-  for (const row of paidExtensions ?? []) {
-    if (String(row.paid_at).startsWith(`${year}-`)) {
-      ytdIncome += Number(row.amount ?? 0);
-    }
-  }
-  for (const row of invoicePayments ?? []) {
-    if (String(row.paid_at).startsWith(`${year}-`)) {
-      ytdIncome += Number(row.amount ?? 0);
     }
   }
   for (const row of expenses ?? []) {
@@ -292,28 +269,18 @@ export default async function FinancePage() {
   // Rolling 30-day window — a "what just happened" snapshot that's
   // more sensitive than YTD totals (which lag in January / lead in
   // December). Pure JS, no extra fetches.
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const thirtyDaysAgo = new Date(Date.now() - 30 * 86400000)
-    .toISOString()
-    .slice(0, 10);
-  let last30Income = 0;
+  const todayIso = todayPacificISO();
+  const thirtyDaysAgo = addDaysISO(todayIso, -30);
+  const last30Income = sumIncome(
+    incomeBetween(incomeRows, thirtyDaysAgo, todayIso),
+  );
   let last30Expense = 0;
   let last30Stages = 0;
   let ytdPaidStageCount = 0;
   for (const row of paidStages ?? []) {
     if (!row.paid_at) continue;
-    const d = String(row.paid_at).slice(0, 10);
-    if (d >= thirtyDaysAgo && d <= todayIso) {
-      last30Income += Number(row.amount ?? 0);
-    }
-    if (d.startsWith(`${year}-`)) {
+    if (String(row.paid_at).startsWith(`${year}-`)) {
       ytdPaidStageCount += 1;
-    }
-  }
-  for (const row of paidExtensions ?? []) {
-    const d = String(row.paid_at).slice(0, 10);
-    if (d >= thirtyDaysAgo && d <= todayIso) {
-      last30Income += Number(row.amount ?? 0);
     }
   }
   for (const row of expenses ?? []) {
@@ -338,19 +305,10 @@ export default async function FinancePage() {
     expense: 0,
     stages: 0,
   }));
-  for (const row of paidStages ?? []) {
-    if (!row.paid_at) continue;
-    const ds = String(row.paid_at);
-    if (!ds.startsWith(`${year}-`)) continue;
-    const m = new Date(ds).getUTCMonth();
-    quarters[Math.floor(m / 3)].income += Number(row.amount ?? 0);
-  }
-  for (const row of paidExtensions ?? []) {
-    const ds = String(row.paid_at);
-    if (!ds.startsWith(`${year}-`)) continue;
-    const m = Number(ds.slice(5, 7)) - 1;
+  for (const r of incomeInYear(incomeRows, year)) {
+    const m = Number(r.date.slice(5, 7)) - 1;
     if (m < 0 || m > 11) continue;
-    quarters[Math.floor(m / 3)].income += Number(row.amount ?? 0);
+    quarters[Math.floor(m / 3)].income += r.amount;
   }
   for (const row of expenses ?? []) {
     if (!row.date.startsWith(`${year}-`)) continue;
@@ -392,28 +350,20 @@ export default async function FinancePage() {
   // --- Year picker for the P&L export --------------------------------
   // Render the current year + every year we have data for, descending.
   const yearSet = new Set<number>([year]);
-  for (const r of paidStages ?? []) {
-    const y = Number(String(r.paid_at ?? "").slice(0, 4));
+  for (const r of incomeRows) {
+    const y = Number(r.date.slice(0, 4));
     if (y >= 2020) yearSet.add(y);
   }
   for (const r of expenses ?? []) {
     const y = Number(r.date.slice(0, 4));
     if (y >= 2020) yearSet.add(y);
   }
-  for (const r of allPayments ?? []) {
-    const y = Number(String(r.paid_at ?? "").slice(0, 4));
-    if (y >= 2020) yearSet.add(y);
-  }
-  for (const r of paidExtensions ?? []) {
-    const y = Number(String(r.paid_at ?? "").slice(0, 4));
-    if (y >= 2020) yearSet.add(y);
-  }
   const exportYears = Array.from(yearSet).sort((a, b) => b - a);
 
   // --- Tax package: per-year cash-basis rollups -----------------------
-  // Income here comes from the payments LEDGER (each payment on its
-  // receipt date) + paid extension fees — the same sources the CSV
-  // exports use, so the card's numbers match the files it hands out.
+  // Income here is the shared income rows (each amount on the day it
+  // was received) — the same rows the CSV exports use, so the card's
+  // numbers match the files it hands out.
   const taxStats: Record<number, TaxYearStats> = {};
   const incomeByYearMonth = new Map<string, number>(); // "YYYY-MM" -> $
   const expenseByYearMonth = new Map<string, number>();
@@ -421,6 +371,7 @@ export default async function FinancePage() {
     return (taxStats[y] ??= {
       stagingIncome: 0,
       extensionIncome: 0,
+      otherIncome: 0,
       expenses: 0,
       paymentCount: 0,
       expenseCount: 0,
@@ -428,31 +379,17 @@ export default async function FinancePage() {
       monthsWithIncomeNoExpenses: 0,
     });
   }
-  for (const r of allPayments ?? []) {
-    const ds = String(r.paid_at ?? "");
-    const y = Number(ds.slice(0, 4));
+  for (const y of new Set(incomeRows.map((r) => Number(r.date.slice(0, 4))))) {
     if (y < 2020) continue;
+    const split = incomeSplit(incomeInYear(incomeRows, y));
     const s = ensureYear(y);
-    s.stagingIncome += Number(r.amount ?? 0);
-    s.paymentCount += 1;
-    const ym = ds.slice(0, 7);
-    incomeByYearMonth.set(
-      ym,
-      (incomeByYearMonth.get(ym) ?? 0) + Number(r.amount ?? 0),
-    );
+    s.stagingIncome = split.staging;
+    s.extensionIncome = split.extension;
+    s.otherIncome = split.other;
+    s.paymentCount += split.count;
   }
-  for (const r of paidExtensions ?? []) {
-    const ds = String(r.paid_at ?? "");
-    const y = Number(ds.slice(0, 4));
-    if (y < 2020) continue;
-    const s = ensureYear(y);
-    s.extensionIncome += Number(r.amount ?? 0);
-    s.paymentCount += 1;
-    const ym = ds.slice(0, 7);
-    incomeByYearMonth.set(
-      ym,
-      (incomeByYearMonth.get(ym) ?? 0) + Number(r.amount ?? 0),
-    );
+  for (const [ym, total] of incomeByMonth(incomeRows)) {
+    incomeByYearMonth.set(ym, total);
   }
   for (const r of expenses ?? []) {
     const y = Number(r.date.slice(0, 4));
@@ -1043,7 +980,7 @@ export default async function FinancePage() {
             name="date"
             type="date"
             required
-            defaultValue={new Date().toISOString().slice(0, 10)}
+            defaultValue={todayIso}
             className="sm:col-span-3 border rounded px-3 py-2 text-sm"
           />
           <input
