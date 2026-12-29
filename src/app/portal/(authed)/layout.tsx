@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { getViewer } from "@/lib/session";
+import { isTeamRole } from "@/lib/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { emailIlikePattern, sameEmail } from "@/lib/email-match";
 import SignOutButton from "@/components/SignOutButton";
@@ -27,7 +28,7 @@ export default async function PortalLayout({
   if (!user) redirect("/portal/login");
 
   // Team members shouldn't end up in the portal — send them home.
-  if (viewer.role === "admin" || viewer.role === "stager") {
+  if (isTeamRole(viewer.role)) {
     redirect("/");
   }
 

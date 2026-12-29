@@ -14,7 +14,7 @@ import { syncPlaidItem } from "@/lib/plaid";
 export const maxDuration = 300;
 
 export async function GET(req: NextRequest) {
-  const denied = cronAuthFailure(req, "plaid-sync");
+  const denied = cronAuthFailure(req, "plaid-sync", { allowWhenUnset: true });
   if (denied) return denied;
 
   const admin = createAdminClient();

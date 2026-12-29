@@ -2277,13 +2277,6 @@ export async function updateStageStatusAction(
 }
 
 /**
- * Reassign a stage to a different client. Admin-only — the client tie
- * drives billing, contracts, and portal visibility. Invoices/contracts
- * generated AFTER the change pick up the new client automatically (they
- * join clients at generation time); anything already generated or sent
- * keeps the old client's details until regenerated.
- */
-/**
  * Every client's id and name, for the stage page's admin-only "Change
  * client" picker. Loaded when the picker opens rather than with the
  * page. The list grows without bound, so it pages past the 1000-row cap.
@@ -2309,6 +2302,13 @@ export async function listClientOptionsAction(): Promise<
   }
 }
 
+/**
+ * Reassign a stage to a different client. Admin-only — the client tie
+ * drives billing, contracts, and portal visibility. Invoices/contracts
+ * generated AFTER the change pick up the new client automatically (they
+ * join clients at generation time); anything already generated or sent
+ * keeps the old client's details until regenerated.
+ */
 export async function updateStageClientAction(
   stageId: string,
   clientId: string,

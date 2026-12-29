@@ -34,7 +34,7 @@ const BREAKER_IN_A_ROW = 10;
 const QUOTA_RESERVE = 30;
 
 export async function GET(req: NextRequest) {
-  const denied = cronAuthFailure(req, "check-listing-status");
+  const denied = cronAuthFailure(req, "check-listing-status", { allowWhenUnset: true });
   if (denied) return denied;
   if (!process.env.RAPIDAPI_KEY) {
     return NextResponse.json(

@@ -26,7 +26,7 @@ const APP_NAME = "Revive Design Collective";
 export const maxDuration = 60;
 
 export async function GET(req: NextRequest) {
-  const denied = cronAuthFailure(req, "extension-reminders");
+  const denied = cronAuthFailure(req, "extension-reminders", { allowWhenUnset: true });
   if (denied) return denied;
 
   if (!isEmailConfigured()) {
