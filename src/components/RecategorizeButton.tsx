@@ -8,9 +8,8 @@ import {
 } from "@/app/(app)/finance/actions";
 
 /**
- * Runs categorizeExpense() over every existing expense row. Useful
- * after editing the rule set in lib/expense-categorize.ts or as a
- * one-time backfill for rows imported before the rules existed.
+ * Runs categorizeExpense() over the expenses with no category yet.
+ * Categories already set (by hand or by the rules) are left alone.
  */
 export default function RecategorizeButton() {
   const [pending, startTransition] = useTransition();
@@ -33,22 +32,24 @@ export default function RecategorizeButton() {
       >
         {pending ? (
           <>
-            <Loader2 size={14} className="animate-spin" /> Recategorizing…
+            <Loader2 size={14} className="animate-spin" /> Categorizing…
           </>
         ) : (
           <>
-            <Tag size={14} /> Recategorize all
+            <Tag size={14} /> Categorize uncategorized
           </>
         )}
       </button>
       {result?.ok && (
         <span
           className="text-xs text-emerald-700 dark:text-emerald-300 mt-2 max-w-[18rem]"
-          title="A recategorize pass walks every expense and only writes rows whose category would change. Zero updates means every row already matches the current rules."
+          title="Only expenses with no category are categorized. A category already set, by hand or by the rules, is never changed."
         >
           {result.updated === 0
-            ? `Already up to date — ${result.total} checked, nothing to change.`
-            : `Updated ${result.updated} of ${result.total}.`}
+            ? result.total === 0
+              ? "Every expense already has a category."
+              : `${result.total} uncategorized checked, no rule matched.`
+            : `Categorized ${result.updated} of ${result.total} uncategorized.`}
         </span>
       )}
       {result && !result.ok && (
