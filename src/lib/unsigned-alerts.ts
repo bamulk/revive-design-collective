@@ -2,12 +2,15 @@
  * Day-before unsigned-agreement alert, run daily from
  * /api/cron/reminders (9am Pacific).
  *
- * Finds every stage whose stage_date is TOMORROW where the staging
+ * Finds every stage whose stage_date is TODAY OR TOMORROW, not yet
+ * alerted, where the staging
  * agreement hasn't been signed (signature_completed_at null — covers
  * both "agreement sent, client hasn't signed" and "no agreement ever
  * sent") and emails ALL admins one digest. Without this, an unsigned
  * stage slips straight into staging — and since invoicing is gated on
  * the signature, it then never gets invoiced or reminded either.
+ * Today is included so that a missed or failed run is caught up the next
+ * morning instead of the alert being lost.
  *
  * Skips: $0 internal stages (never billed, no agreement expected),
  * cancelled/estimate rows, and stages already alerted
@@ -36,14 +39,16 @@ export async function runUnsignedContractCheck(): Promise<UnsignedAlertResult> {
   }
 
   const admin = createAdminClient();
-  const tomorrow = addDaysISO(todayPacificISO(), 1);
+  const today = todayPacificISO();
+  const tomorrow = addDaysISO(today, 1);
 
   const { data: stages, error } = await admin
     .from("stages")
     .select(
       "id, address, city, stage_date, amount, signature_envelope_id, clients(name)",
     )
-    .eq("stage_date", tomorrow)
+    .gte("stage_date", today)
+    .lte("stage_date", tomorrow)
     .is("signature_completed_at", null)
     .is("unsigned_alert_sent_at", null)
     .gt("amount", 0)
@@ -82,18 +87,22 @@ export async function runUnsignedContractCheck(): Promise<UnsignedAlertResult> {
     return { s, client, state };
   });
 
+  const when = (iso: string) => (iso === today ? "TODAY" : "tomorrow");
+  const allTomorrow = flagged.every((s) => s.stage_date === tomorrow);
   const subject =
     flagged.length === 1
-      ? `⚠️ Staging tomorrow without a signed agreement: ${flagged[0].address}`
-      : `⚠️ ${flagged.length} stages tomorrow without a signed agreement`;
+      ? `⚠️ Staging ${when(flagged[0].stage_date)} without a signed agreement: ${flagged[0].address}`
+      : `⚠️ ${flagged.length} stages ${allTomorrow ? "tomorrow" : "today or tomorrow"} without a signed agreement`;
+  const intro = allTomorrow
+    ? `These stages are scheduled for TOMORROW (${formatMDY(tomorrow)})`
+    : `These stages are scheduled for today (${formatMDY(today)}) or tomorrow (${formatMDY(tomorrow)})`;
 
   const text =
-    `These stages are scheduled for TOMORROW (${formatMDY(tomorrow)}) ` +
-    `but the staging agreement hasn't been signed:\n\n` +
+    `${intro} but the staging agreement hasn't been signed:\n\n` +
     lines
       .map(
         ({ s, client, state }) =>
-          `- ${s.address}${s.city ? `, ${s.city}` : ""} — ${
+          `- ${s.address}${s.city ? `, ${s.city}` : ""} — ${when(s.stage_date)} — ${
             client?.name ?? "no client"
           } — $${Number(s.amount ?? 0).toFixed(2)} — ${state}` +
           (baseUrl ? `\n  ${baseUrl}/stages/${s.id}` : ""),
@@ -105,15 +114,13 @@ export async function runUnsignedContractCheck(): Promise<UnsignedAlertResult> {
 
   const html = `
     <div style="font-family: -apple-system, system-ui, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto;">
-      <p><strong>These stages are scheduled for TOMORROW (${formatMDY(
-        tomorrow,
-      )})</strong> but the staging agreement hasn't been signed:</p>
+      <p><strong>${intro}</strong> but the staging agreement hasn't been signed:</p>
       ${lines
         .map(
           ({ s, client, state }) => `
       <div style="border:1px solid #fecaca; background:#fef2f2; border-radius:10px; padding:14px 16px; margin:10px 0;">
         <div style="font-weight:600;">${s.address}${s.city ? `, ${s.city}` : ""}</div>
-        <div style="font-size:14px; color:#475569;">${client?.name ?? "no client"} &middot; $${Number(
+        <div style="font-size:14px; color:#475569;">${when(s.stage_date)} &middot; ${client?.name ?? "no client"} &middot; $${Number(
           s.amount ?? 0,
         ).toFixed(2)}</div>
         <div style="font-size:14px; color:#b91c1c; margin:6px 0 ${baseUrl ? "10px" : "0"};">${state}</div>

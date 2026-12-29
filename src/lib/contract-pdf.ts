@@ -11,6 +11,7 @@ import { ARRIVAL_FEE_CLAUSE } from "./arrival-fees";
 import { sanitizePdfText } from "./pdf-text";
 import { normalizeStageLength } from "./stage-length";
 import { extensionPricePhrase } from "./extension-fee";
+import { pacificDateLabel } from "./time";
 
 export type ContractLineItem = {
   label: string;
@@ -127,7 +128,9 @@ export async function generateContractPdf(
   input: ContractInput
 ): Promise<{ bytes: Uint8Array; fields: ContractFieldPositions }> {
   const company = input.companyName || "Staging Co.";
-  const today = new Date().toLocaleDateString("en-US", {
+  // The Pacific day: on a UTC server an evening send would otherwise be
+  // dated tomorrow.
+  const today = pacificDateLabel(new Date(), {
     month: "long",
     day: "numeric",
     year: "numeric",

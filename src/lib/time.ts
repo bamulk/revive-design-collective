@@ -73,7 +73,8 @@ export function pacificDateLabel(
 }
 
 /**
- * Format an ISO date (YYYY-MM-DD) or Date object as mm/dd/yy.
+ * Format an ISO date (YYYY-MM-DD), a timestamp (shown as its Pacific
+ * day) or a Date object as mm/dd/yy.
  * Always zero-padded — the company convention is to read dates in that
  * fixed-width form so columns line up.
  *
@@ -87,10 +88,18 @@ export function formatMDY(value: string | Date | null | undefined): string {
     const iso = pacificISO(value);
     [y, m, d] = iso.split("-").map(Number);
   } else {
-    // Plain ISO 'YYYY-MM-DD' (or a timestamp string — slice off the date).
-    const datePart = String(value).slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return String(value);
-    [y, m, d] = datePart.split("-").map(Number);
+    const str = String(value);
+    const datePart = str.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return str;
+    // A full timestamp ("2026-12-28T03:15:00+00:00") is a moment: show
+    // the Pacific day it fell on, not the UTC day at its front. A plain
+    // date ('YYYY-MM-DD') is already a calendar day and is shown as is.
+    const moment = str.length > 10 ? new Date(str) : null;
+    if (moment && /[T ]\d{2}:\d{2}/.test(str) && !Number.isNaN(moment.getTime())) {
+      [y, m, d] = pacificISO(moment).split("-").map(Number);
+    } else {
+      [y, m, d] = datePart.split("-").map(Number);
+    }
   }
   const yy = String(y).padStart(4, "0").slice(-2);
   return `${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}/${yy}`;
