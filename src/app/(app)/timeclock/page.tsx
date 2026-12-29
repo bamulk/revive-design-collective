@@ -1,17 +1,23 @@
-import { Clock } from "lucide-react";
+import Link from "next/link";
+import { ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { requireTeamMember } from "@/lib/permissions";
-import { todayPacificISO, addDaysISO } from "@/lib/time";
+import { todayPacificISO } from "@/lib/time";
 import {
   pacificDate,
   pacificTime,
   pacificDayLabel,
   fmtDuration,
   entryMs,
+  isLongEntry,
+  clockWeek,
+  addDaysYMD,
+  type ClockWeek,
 } from "@/lib/timeclock";
-import { clockInAction, clockOutAction, deleteEntryAction } from "./actions";
+import { deleteEntryAction } from "./actions";
 import LiveElapsed from "./LiveElapsed";
 import TimeEntryEditor from "./TimeEntryEditor";
+import ClockButton from "./ClockButton";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +29,44 @@ type Entry = {
   edited?: boolean;
 };
 
+/** Flag on an entry over 14 hours (or one running that long). */
+function CheckTag() {
+  return (
+    <span
+      className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-rose-50 text-rose-700 ring-1 ring-inset ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:ring-rose-900/50"
+      title="Longer than 14 hours. A missed clock-out?"
+    >
+      Check this entry
+    </span>
+  );
+}
+
+/** Previous / next week links (?week=, Sunday start, Pacific). */
+function WeekPicker({ week }: { week: ClockWeek }) {
+  const btn =
+    "inline-flex items-center gap-1 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800";
+  return (
+    <nav aria-label="Week" className="flex flex-wrap items-center gap-2">
+      <Link href={`/timeclock?week=${week.prev}`} className={btn} scroll={false}>
+        <ChevronLeft size={14} /> Previous week
+      </Link>
+      <span className="text-sm font-medium tabular-nums px-1">
+        {pacificDayLabel(week.start)} – {pacificDayLabel(week.end)}
+      </span>
+      {week.next ? (
+        <>
+          <Link href={`/timeclock?week=${week.next}`} className={btn} scroll={false}>
+            Next week <ChevronRight size={14} />
+          </Link>
+          <Link href="/timeclock" className="text-sm text-brand hover:underline" scroll={false}>
+            This week
+          </Link>
+        </>
+      ) : null}
+    </nav>
+  );
+}
+
 /** Small "Edited" pill for manually added / adjusted entries. */
 function EditedTag() {
   return (
@@ -32,8 +76,13 @@ function EditedTag() {
   );
 }
 
-export default async function TimeClockPage() {
+export default async function TimeClockPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ week?: string }>;
+}) {
   const { userId } = await requireTeamMember();
+  const { week: weekParam } = await searchParams;
   const supabase = await createClient();
 
   const { data: me } = await supabase
@@ -45,11 +94,16 @@ export default async function TimeClockPage() {
 
   const nowMs = Date.now();
   const todayP = todayPacificISO();
-  const dow = new Date(`${todayP}T12:00:00Z`).getUTCDay(); // 0 = Sunday
-  const weekStartP = addDaysISO(todayP, -dow);
-  // Fetch a buffer day before the Pacific week start so nothing is missed
-  // at the UTC boundary; precise filtering happens in JS via pacificDate.
-  const since = `${addDaysISO(weekStartP, -1)}T00:00:00Z`;
+  // The week shown: ?week=YYYY-MM-DD (any day of it), else this week.
+  const week = clockWeek(weekParam, todayP);
+  const weekStartP = week.start;
+  const weekEndP = week.end;
+  const inWeek = (pd: string) => pd >= weekStartP && pd <= weekEndP;
+  // Fetch a buffer day either side of the Pacific week so nothing is
+  // missed at the UTC boundary; precise filtering happens in JS via
+  // pacificDate.
+  const since = `${addDaysYMD(weekStartP, -1)}T00:00:00Z`;
+  const until = `${addDaysYMD(weekEndP, 2)}T00:00:00Z`;
 
   const [{ data: myRows }, { data: openRow }] = await Promise.all([
     supabase
@@ -57,6 +111,7 @@ export default async function TimeClockPage() {
       .select("id, clock_in, clock_out, edited")
       .eq("user_id", userId)
       .gte("clock_in", since)
+      .lt("clock_in", until)
       .order("clock_in", { ascending: false }),
     supabase
       .from("time_entries")
@@ -74,7 +129,7 @@ export default async function TimeClockPage() {
   for (const r of (myRows ?? []) as Entry[]) {
     const pd = pacificDate(r.clock_in);
     const ms = entryMs(r.clock_in, r.clock_out, nowMs);
-    if (pd >= weekStartP) myWeekMs += ms;
+    if (inWeek(pd)) myWeekMs += ms;
     if (pd === todayP) myTodayMs += ms;
   }
 
@@ -82,7 +137,7 @@ export default async function TimeClockPage() {
   const byDay = new Map<string, Entry[]>();
   for (const r of (myRows ?? []) as Entry[]) {
     const d = pacificDate(r.clock_in);
-    if (d < weekStartP) continue;
+    if (!inWeek(d)) continue;
     const arr = byDay.get(d) ?? [];
     arr.push(r);
     byDay.set(d, arr);
@@ -102,7 +157,8 @@ export default async function TimeClockPage() {
     const { data: all } = await supabase
       .from("time_entries")
       .select("id, user_id, clock_in, clock_out, edited")
-      .gte("clock_in", since);
+      .gte("clock_in", since)
+      .lt("clock_in", until);
     const teamRows = (all ?? []) as Entry[];
     const ids = Array.from(new Set(teamRows.map((r) => r.user_id!)));
     const names = new Map<string, string>();
@@ -124,7 +180,7 @@ export default async function TimeClockPage() {
     teamRows.sort((a, b) => b.clock_in.localeCompare(a.clock_in));
     for (const r of teamRows) {
       const pd = pacificDate(r.clock_in);
-      if (pd < weekStartP) continue;
+      if (!inWeek(pd)) continue;
       const ms = entryMs(r.clock_in, r.clock_out, nowMs);
       const e =
         per.get(r.user_id!) ?? {
@@ -154,6 +210,8 @@ export default async function TimeClockPage() {
             : "Clock in and out and track your hours."}
         </p>
       </div>
+
+      <WeekPicker week={week} />
 
       {/* Personal clock — stagers / lead stagers only. Admins just review. */}
       {!isAdmin && (
@@ -189,24 +247,13 @@ export default async function TimeClockPage() {
               )}
             </div>
           </div>
-          {open ? (
-            <form action={clockOutAction} data-no-loader>
-              <button className="bg-slate-900 text-white rounded-lg px-5 py-2.5 font-medium">
-                Clock out
-              </button>
-            </form>
-          ) : (
-            <form action={clockInAction} data-no-loader>
-              <button className="bg-emerald-600 text-white rounded-lg px-5 py-2.5 font-medium hover:bg-emerald-700">
-                Clock in
-              </button>
-            </form>
-          )}
+          <ClockButton clockedIn={!!open} />
         </div>
       </section>
 
       {/* My totals */}
       <section className="grid grid-cols-2 gap-3">
+        {week.isCurrent && (
         <div className="bg-white dark:bg-slate-900 border rounded-xl p-4">
           <div className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
             Today
@@ -215,9 +262,10 @@ export default async function TimeClockPage() {
             {fmtDuration(myTodayMs)}
           </div>
         </div>
+        )}
         <div className="bg-white dark:bg-slate-900 border rounded-xl p-4">
           <div className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            This week
+            {week.isCurrent ? "This week" : "That week"}
           </div>
           <div className="text-2xl font-semibold tabular-nums mt-1">
             {fmtDuration(myWeekMs)}
@@ -228,7 +276,9 @@ export default async function TimeClockPage() {
       {/* My entries this week */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="font-medium">This week</h2>
+          <h2 className="font-medium">
+            {week.isCurrent ? "This week" : `Week of ${pacificDayLabel(weekStartP)}`}
+          </h2>
           <TimeEntryEditor
             triggerLabel="+ Add a past entry"
             triggerClassName="text-sm text-slate-700 dark:text-slate-300 hover:underline"
@@ -236,7 +286,9 @@ export default async function TimeClockPage() {
         </div>
         {dayKeys.length === 0 ? (
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            No hours logged yet this week.
+            {week.isCurrent
+              ? "No hours logged yet this week."
+              : "No hours logged that week."}
           </p>
         ) : (
           dayKeys.map((d) => {
@@ -272,6 +324,7 @@ export default async function TimeClockPage() {
                             )}
                           </span>
                           {r.edited && <EditedTag />}
+                          {isLongEntry(r.clock_in, r.clock_out, nowMs) && <CheckTag />}
                         </span>
                         <div className="flex items-center gap-3 shrink-0">
                           <span className="tabular-nums text-slate-600 dark:text-slate-400">
@@ -311,13 +364,17 @@ export default async function TimeClockPage() {
       {/* Admin: team hours this week */}
       {isAdmin && (
         <section className="space-y-3">
-          <h2 className="font-medium">Team hours · this week</h2>
+          <h2 className="font-medium">
+            Team hours · {week.isCurrent ? "this week" : `week of ${pacificDayLabel(weekStartP)}`}
+          </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 -mt-1">
             Tap a person to view, edit, or delete their entries.
           </p>
           {perPersonList.length === 0 ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">
-              No hours logged by the team this week yet.
+              {week.isCurrent
+                ? "No hours logged by the team this week yet."
+                : "No hours logged by the team that week."}
             </p>
           ) : (
             <div className="bg-white dark:bg-slate-900 border rounded-xl overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
@@ -348,14 +405,20 @@ export default async function TimeClockPage() {
                           On the clock
                         </span>
                       )}
+                      {/* So a long entry is seen without opening the row. */}
+                      {p.entries.some((r) =>
+                        isLongEntry(r.clock_in, r.clock_out, nowMs),
+                      ) && <CheckTag />}
                     </span>
                     <span className="text-sm text-right shrink-0">
                       <span className="tabular-nums font-semibold">
                         {fmtDuration(p.weekMs)}
                       </span>
-                      <span className="block text-xs text-slate-500 dark:text-slate-400">
-                        {fmtDuration(p.todayMs)} today
-                      </span>
+                      {week.isCurrent && (
+                        <span className="block text-xs text-slate-500 dark:text-slate-400">
+                          {fmtDuration(p.todayMs)} today
+                        </span>
+                      )}
                     </span>
                   </summary>
                   <ul className="border-t border-slate-100 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 bg-slate-50/60 dark:bg-slate-800/20">
@@ -375,6 +438,7 @@ export default async function TimeClockPage() {
                               )}
                             </span>
                             {r.edited && <EditedTag />}
+                            {isLongEntry(r.clock_in, r.clock_out, nowMs) && <CheckTag />}
                           </span>
                           <div className="flex items-center gap-3 shrink-0">
                             <span className="tabular-nums text-slate-600 dark:text-slate-400">

@@ -82,7 +82,9 @@ function CrewEditor({
   // "saving" until that whole refresh settles — which left the buttons
   // stuck disabled. With a local flag we re-enable as soon as the write
   // returns; the page data refreshes in the background.
-  async function save(nextStagers: string[]) {
+  // On a failed save the picks go back to what was there before, with
+  // a short message, so the screen never shows a crew that isn't saved.
+  async function save(nextStagers: string[], previous: string[]) {
     setErr(null);
     setSaving(true);
     try {
@@ -92,21 +94,25 @@ function CrewEditor({
         team: null,
         stagerIds: nextStagers,
       });
-      if (!res.ok) setErr(res.error);
-      else setSavedAt(Date.now());
-    } catch (e: any) {
-      setErr(e?.message || "Save failed");
+      if (!res.ok) {
+        setStagerIds(previous);
+        setErr(`Not saved: ${res.error}`);
+      } else setSavedAt(Date.now());
+    } catch {
+      setStagerIds(previous);
+      setErr("Not saved: no connection. Try again.");
     } finally {
       setSaving(false);
     }
   }
 
   function toggleStager(id: string) {
+    const previous = stagerIds;
     const next = stagerIds.includes(id)
       ? stagerIds.filter((x) => x !== id)
       : [...stagerIds, id];
     setStagerIds(next);
-    save(next);
+    save(next, previous);
   }
 
   return (

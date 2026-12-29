@@ -26,6 +26,10 @@ export default function Checklist({
   const [newTitle, setNewTitle] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const [isPending, startTransition] = useTransition();
+  // Short line when a change didn't save. The optimistic change undoes
+  // itself (useOptimistic falls back to the server list), so only the
+  // message is needed; a failed add also puts its text back.
+  const [error, setError] = useState<string | null>(null);
 
   const [tasks, applyOptimistic] = useOptimistic<Task[], OptimisticAction>(
     initialTasks,
@@ -51,6 +55,7 @@ export default function Checklist({
     e.preventDefault();
     const title = newTitle.trim();
     if (!title) return;
+    setError(null);
     setNewTitle("");
     inputRef.current?.focus();
 
@@ -67,22 +72,37 @@ export default function Checklist({
           position: (tasks.at(-1)?.position ?? 0) + 1,
         },
       });
-      await addTaskAction(stageId, fd);
+      try {
+        await addTaskAction(stageId, fd);
+      } catch {
+        setError("Couldn't add the task. Check your connection and try again.");
+        setNewTitle((cur) => cur || title);
+      }
     });
   }
 
   function handleToggle(task: Task) {
     const next = !task.is_done;
+    setError(null);
     startTransition(async () => {
       applyOptimistic({ type: "toggle", id: task.id, is_done: next });
-      await toggleTaskAction(stageId, task.id, next);
+      try {
+        await toggleTaskAction(stageId, task.id, next);
+      } catch {
+        setError("Couldn't save that tick. Check your connection and try again.");
+      }
     });
   }
 
   function handleDelete(task: Task) {
+    setError(null);
     startTransition(async () => {
       applyOptimistic({ type: "delete", id: task.id });
-      await deleteTaskAction(stageId, task.id);
+      try {
+        await deleteTaskAction(stageId, task.id);
+      } catch {
+        setError("Couldn't delete the task. Check your connection and try again.");
+      }
     });
   }
 
@@ -150,6 +170,12 @@ export default function Checklist({
           </li>
         )}
       </ul>
+
+      {error && (
+        <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">
+          {error}
+        </p>
+      )}
 
       <form onSubmit={handleAdd} className="flex items-center gap-2 pt-1">
         <input
