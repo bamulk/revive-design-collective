@@ -25,9 +25,18 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims() checks the session token's signature against the
+  // project's published signing keys (fetched once, then kept), so a
+  // signed-in request needs no call to the auth server here. It still
+  // refreshes an expiring session, like getUser() did. Only whether
+  // someone is signed in matters in the proxy; pages and actions check
+  // the role.
+  const { data: claimsData, error: claimsError } =
+    await supabase.auth.getClaims();
+  const user =
+    !claimsError && claimsData?.claims?.sub
+      ? { id: String(claimsData.claims.sub) }
+      : null;
 
   const { pathname } = request.nextUrl;
   // Team sign-in (/login) bounces logged-in users; the portal login is
@@ -71,19 +80,28 @@ export async function proxy(request: NextRequest) {
     // a redirect loop.
     isPortalLogin;
 
+  // A redirect is a new response: if getClaims() above refreshed the
+  // session, the new cookies are on `response` and must go out with the
+  // redirect too, or the browser follows it with the old refresh token.
+  const redirectTo = (url: URL) => {
+    const redirect = NextResponse.redirect(url);
+    response.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    return redirect;
+  };
+
   if (!user && !isAuthRoute && !isPublicRoute) {
     const url = request.nextUrl.clone();
     // Unauthenticated /portal/* visits go to the client portal sign-in;
     // anything else uses the team sign-in.
     url.pathname = isPortalRoute ? "/portal/login" : "/login";
-    return NextResponse.redirect(url);
+    return redirectTo(url);
   }
   if (user && isAuthRoute) {
     const url = request.nextUrl.clone();
     // Send logged-in users to the root; the (app)/portal layouts route
     // them to the right place based on whether they're team or client.
     url.pathname = "/";
-    return NextResponse.redirect(url);
+    return redirectTo(url);
   }
 
   return response;

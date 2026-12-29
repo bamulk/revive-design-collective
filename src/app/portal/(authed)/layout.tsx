@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { emailIlikePattern, sameEmail } from "@/lib/email-match";
 import SignOutButton from "@/components/SignOutButton";
@@ -22,19 +22,12 @@ export default async function PortalLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const viewer = await getViewer();
+  const user = viewer.user;
   if (!user) redirect("/portal/login");
 
   // Team members shouldn't end up in the portal — send them home.
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
-  if (profile?.role === "admin" || profile?.role === "stager") {
+  if (viewer.role === "admin" || viewer.role === "stager") {
     redirect("/");
   }
 

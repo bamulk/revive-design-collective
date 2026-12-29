@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import PortalStagesList, {
   type PortalCard,
 } from "@/components/PortalStagesList";
@@ -21,13 +22,11 @@ type Status = "scheduled" | "staged" | "destaged" | "completed" | "cancelled";
 
 export default async function PortalHomePage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/portal/login");
-
-  const [{ data: stages }, { data: extensions }, { data: payments }] =
+  // The sign-in check (shared with the layout) and the RLS-scoped
+  // queries run together; nothing is shown until both are back.
+  const [viewer, { data: stages }, { data: extensions }, { data: payments }] =
     await Promise.all([
+      getViewer(),
       supabase
         .from("stages")
         .select(
@@ -46,6 +45,7 @@ export default async function PortalHomePage() {
         .select("id, stage_id, amount, paid_at, method")
         .order("paid_at", { ascending: false }),
     ]);
+  if (!viewer.user) redirect("/portal/login");
 
   const list = (stages ?? []) as Array<{
     id: string;

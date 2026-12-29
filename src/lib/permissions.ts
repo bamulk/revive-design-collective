@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 
 /**
  * Every role on the team. Add new ones here AND keep the DB
@@ -25,17 +25,9 @@ export function canEstimate(role: string | null | undefined): boolean {
  * shape so the call sites read the same.
  */
 export async function requireEstimateAccess(): Promise<void> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const { data: me } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-  if (!canEstimate(me?.role ?? null)) redirect("/");
+  const viewer = await getViewer();
+  if (!viewer.user) redirect("/login");
+  if (!canEstimate(viewer.role)) redirect("/");
 }
 
 /**
@@ -43,17 +35,17 @@ export async function requireEstimateAccess(): Promise<void> {
  * lead_stager). Portal clients have no `profiles` row, so they're
  * bounced. Returns the signed-in user's id for convenience.
  */
-export async function requireTeamMember(): Promise<{ userId: string }> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const { data: me } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-  if (!isTeamRole(me?.role)) redirect("/");
-  return { userId: user.id };
+export async function requireTeamMember(): Promise<{
+  userId: string;
+  role: TeamRole;
+  isAdmin: boolean;
+}> {
+  const viewer = await getViewer();
+  if (!viewer.user) redirect("/login");
+  if (!isTeamRole(viewer.role)) redirect("/");
+  return {
+    userId: viewer.user.id,
+    role: viewer.role,
+    isAdmin: viewer.role === "admin",
+  };
 }

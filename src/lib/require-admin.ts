@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 
 /**
  * Server-side guard for admin-only pages. Call at the top of a page
@@ -7,15 +7,7 @@ import { createClient } from "@/lib/supabase/server";
  * billing / team-management routes.
  */
 export async function requireAdmin(): Promise<void> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const { data: me } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-  if (me?.role !== "admin") redirect("/");
+  const viewer = await getViewer();
+  if (!viewer.user) redirect("/login");
+  if (viewer.role !== "admin") redirect("/");
 }
