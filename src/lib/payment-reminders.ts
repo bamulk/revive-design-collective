@@ -11,13 +11,14 @@
  * (Timing checks allow 12h of slack so a daily cron never drifts a
  * reminder from day 3 to day 4.)
  *
- * ONE DIGEST EMAIL PER (CLIENT, SECONDARY-RECIPIENT) PER RUN: open
- * invoices that share the same parties are combined into one email.
- * Secondary recipients are per-stage, so an invoice with a different
- * secondary goes in its OWN email CC'd only to that address — a CC'd
- * party must never see another transaction's invoice (this leaked
- * across two clients' digests on 2026-08-09/10 when grouping was
- * purely per-client).
+ * ONE DIGEST EMAIL PER (CLIENT, CO-SIGNER LIST) PER RUN: open invoices
+ * that share the same parties are combined into one email. Co-signers
+ * are per-stage, so an invoice with a different set of co-signers goes
+ * in its OWN email CC'd only to that set — a CC'd party must never see
+ * another transaction's invoice (this leaked across two clients'
+ * digests on 2026-08-09/10 when grouping was purely per-client). The
+ * key is the sorted, deduped CC list, so only invoices with exactly
+ * the same co-signers share an email.
  *
  * Skipped when:
  *   - the client's payment_reminders checkbox is off
@@ -35,6 +36,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
 import { stageRecipient } from "@/lib/stage-recipient";
+import { stageCoSigners } from "@/lib/co-signers";
 
 const FIRST_REMINDER_DAYS = 5;
 const REPEAT_REMINDER_DAYS = 3;
@@ -42,7 +44,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Slack so "3 days" measured by a daily cron doesn't slip to 4. */
 const TOLERANCE_MS = 12 * 60 * 60 * 1000;
 /** Safety valve: max reminder EMAILS per run (oldest-due first). A
- *  client whose invoices span several secondary recipients sends
+ *  client whose invoices span several co-signer lists sends
  *  several emails, so this caps sends, not distinct clients. */
 const MAX_EMAILS_PER_RUN = 25;
 /** Stop nagging after this many reminders per invoice (owner's call:
@@ -119,7 +121,9 @@ type DueItem = {
   onlineTotal: number | null;
   /** Oldest relevant date, for ordering + cap fairness. */
   dueSince: number;
-  ccEmail: string | null;
+  /** The stage's co-signers' emails (lowercased); the recipient is
+   *  dropped when the digest is grouped. */
+  ccEmails: string[];
   reminderCount: number;
 };
 
@@ -132,7 +136,7 @@ function digestEmail(opts: {
   const totalStr = `$${total.toFixed(2)}`;
   // Anchor multi-item subjects to an address and scope the intro to
   // "the invoices below": a client can now receive several emails in
-  // one run (one per secondary recipient), so the copy must never
+  // one run (one per co-signer list), so the copy must never
   // claim to be their account-wide total, and two same-day emails
   // must not share an identical subject (they'd thread in Gmail).
   const subject =
@@ -187,7 +191,7 @@ function digestEmail(opts: {
 }
 
 export type PaymentReminderResult = {
-  /** Reminder emails sent this run — one per (client, secondary) group,
+  /** Reminder emails sent this run — one per (client, co-signers) group,
    *  so this can exceed the number of distinct clients reached. */
   emailsSent: number;
   invoiceItems: number;
@@ -219,7 +223,7 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
   const { data: stages, error: stagesErr } = await admin
     .from("stages")
     .select(
-      "id, address, amount, status, stage_date, invoice_sent_at, invoice_reminder_last_at, invoice_reminder_count, invoice_pdf_url, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email, payment_reminders)",
+      "id, address, amount, status, stage_date, invoice_sent_at, invoice_reminder_last_at, invoice_reminder_count, invoice_pdf_url, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email, payment_reminders)",
     )
     .is("paid_at", null)
     .gt("amount", 0)
@@ -281,7 +285,7 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
   const { data: exts, error: extsErr } = await admin
     .from("stage_extensions")
     .select(
-      "id, stage_id, amount, pdf_url, pdf_sent_at, reminder_last_at, reminder_count, stage:stages(address, status, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email, payment_reminders))",
+      "id, stage_id, amount, pdf_url, pdf_sent_at, reminder_last_at, reminder_count, stage:stages(address, status, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email, payment_reminders))",
     )
     .is("paid_at", null)
     .gt("amount", 0)
@@ -293,27 +297,29 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
   }
 
   // ---- Group everything due into digests -------------------------------
-  // Key = client email + secondary CC. Items with no secondary share the
-  // client-only digest; each distinct secondary gets its own email so a
-  // CC'd party only ever sees the transaction they're on.
+  // Key = client email + the sorted CC list. Items with no co-signers
+  // share the client-only digest; each distinct set of co-signers gets
+  // its own email so a CC'd party only ever sees the transactions
+  // they're on.
   type Group = {
     clientName: string | null;
     email: string;
-    /** The one secondary CC shared by every item in this group, if any. */
-    ccEmail: string | null;
+    /** The CC list shared by every item in this group (may be empty). */
+    ccEmails: string[];
     items: DueItem[];
   };
   const groups = new Map<string, Group>();
   function addItem(email: string, clientName: string | null, item: DueItem) {
     // clients.email is stored verbatim from the form and can carry stray
-    // whitespace — normalize before comparing/keying, or a secondary
+    // whitespace — normalize before comparing/keying, or a co-signer
     // equal to the client's own address would split into its own digest.
     const addr = email.trim();
-    const cc =
-      item.ccEmail && item.ccEmail !== addr.toLowerCase() ? item.ccEmail : null;
-    const key = `${addr.toLowerCase()}|${cc ?? ""}`;
+    const cc = Array.from(
+      new Set(item.ccEmails.filter((e) => e && e !== addr.toLowerCase())),
+    ).sort();
+    const key = `${addr.toLowerCase()}|${cc.join(",")}`;
     const g =
-      groups.get(key) ?? { clientName, email: addr, ccEmail: cc, items: [] };
+      groups.get(key) ?? { clientName, email: addr, ccEmails: cc, items: [] };
     g.items.push(item);
     groups.set(key, g);
   }
@@ -334,11 +340,7 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
       dueSince: new Date(
         s.invoice_reminder_last_at ?? s.invoice_sent_at,
       ).getTime(),
-      ccEmail:
-        typeof s.secondary_recipient_email === "string" &&
-        s.secondary_recipient_email.trim()
-          ? s.secondary_recipient_email.trim().toLowerCase()
-          : null,
+      ccEmails: stageCoSigners(s).map((c) => c.email),
       reminderCount: Number(s.invoice_reminder_count ?? 0),
     });
   }
@@ -367,14 +369,10 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
       payLink: null,
       onlineTotal: null,
       dueSince: new Date(x.reminder_last_at ?? x.pdf_sent_at).getTime(),
-      // Inherit the stage's secondary recipient so a stage invoice and
-      // its extension (same transaction, same parties) share one email
+      // Inherit the stage's co-signers so a stage invoice and its
+      // extension (same transaction, same parties) share one email
       // instead of splitting into a CC'd email and a client-only one.
-      ccEmail:
-        typeof stage.secondary_recipient_email === "string" &&
-        stage.secondary_recipient_email.trim()
-          ? stage.secondary_recipient_email.trim().toLowerCase()
-          : null,
+      ccEmails: stageCoSigners(stage).map((c) => c.email),
       reminderCount: Number(x.reminder_count ?? 0),
     });
   }
@@ -391,7 +389,7 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
   for (const g of toSend) {
     const greeting = (g.clientName ?? "").split(/\s+/)[0] || "there";
     const { subject, text, html } = digestEmail({ greeting, items: g.items });
-    const cc = g.ccEmail ? [g.ccEmail] : [];
+    const cc = g.ccEmails;
     try {
       await sendEmail({
         to: g.email,

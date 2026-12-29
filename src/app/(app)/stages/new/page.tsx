@@ -11,7 +11,7 @@ import CustomLineItemsFields from "@/components/CustomLineItemsFields";
 import StagedRoomsFields from "@/components/StagedRoomsFields";
 import StageLengthField from "@/components/StageLengthField";
 import ExtensionFeeField from "@/components/ExtensionFeeField";
-import SecondaryRecipientFields from "@/components/SecondaryRecipientFields";
+import CoSignersFields from "@/components/CoSignersFields";
 import SubmitButton from "@/components/SubmitButton";
 import { requireAdmin } from "@/lib/require-admin";
 import { isR2Configured } from "@/lib/r2";
@@ -139,7 +139,7 @@ export default async function NewStagePage({
         <StageLengthField />
         <ExtensionFeeField />
         <ExtraFeesFields />
-        <SecondaryRecipientFields />
+        <CoSignersFields />
         <PhotoPicker />
         <SubmitButton pendingLabel="Creating stage…">Create stage</SubmitButton>
       </NewStageForm>

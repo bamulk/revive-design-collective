@@ -12,6 +12,7 @@ import { buildStagePricing } from "@/lib/stage-pricing";
 import { stagedRoomsSummary } from "@/lib/staged-rooms";
 import { generateContractPdf } from "./contract-pdf";
 import { extensionFee, extensionIsHalf } from "./extension-fee";
+import { stageCoSigners } from "./co-signers";
 import {
   DEFAULT_TEMPLATE,
   type ContractTemplate,
@@ -25,7 +26,7 @@ export async function sendSignatureFromStage(
   const { data: stage } = await supabase
     .from("stages")
     .select(
-      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, signature_envelope_id, client:clients(id, name, email, address)"
+      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, signature_envelope_id, client:clients(id, name, email, address)"
     )
     .eq("id", stageId)
     .single();
@@ -84,18 +85,13 @@ export async function sendSignatureFromStage(
   const pricing = buildStagePricing(stage);
   const lineItems = pricing.lineItems;
 
-  // Optional second signer (homeowner / co-payer). Both must sign for
-  // the envelope to finalize; their signature field is rendered on the
-  // contract at SECONDARY_SIGNATURE_FIELD.
-  const secondaryName =
-    typeof stage.secondary_recipient_name === "string"
-      ? stage.secondary_recipient_name.trim()
-      : "";
-  const secondaryEmail =
-    typeof stage.secondary_recipient_email === "string"
-      ? stage.secondary_recipient_email.trim()
-      : "";
-  const hasSecondary = !!(secondaryName && secondaryEmail);
+  // Co-signers (e.g. partners on a flip). Every one signs and initials
+  // the agreement; the envelope finalizes when all signers are done.
+  // Anyone sharing the main signer's email is left off, so one person
+  // never gets two places on the same envelope.
+  const coSigners = stageCoSigners(stage).filter(
+    (s) => s.email !== recipientEmail.trim().toLowerCase(),
+  );
 
   const { bytes: pdfBytes, fields } = await generateContractPdf({
     companyName: template.company_name,
@@ -106,7 +102,7 @@ export async function sendSignatureFromStage(
     stageDate: stage.stage_date,
     destageDate: stage.destage_date,
     stageLengthDays: normalizeStageLength(stage.stage_length_days ?? 60),
-    secondaryRecipientName: hasSecondary ? secondaryName : null,
+    coSignerNames: coSigners.map((s) => s.name),
     stageId: stage.id,
     lineItems,
     discount: pricing.discount,
@@ -149,11 +145,14 @@ export async function sendSignatureFromStage(
     // are required.
     position: fields.signature,
     initialsPosition: fields.initials,
-    ...(hasSecondary
+    ...(coSigners.length > 0
       ? {
-          secondaryRecipient: { name: secondaryName, email: secondaryEmail },
-          secondaryPosition: fields.secondarySignature!,
-          secondaryInitialsPosition: fields.secondaryInitials!,
+          coSigners: coSigners.map((s, i) => ({
+            name: s.name,
+            email: s.email,
+            signature: fields.coSigners[i].signature,
+            initials: fields.coSigners[i].initials,
+          })),
         }
       : {}),
   });

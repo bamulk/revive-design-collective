@@ -28,10 +28,10 @@ export type ContractInput = {
   /** Rental-period length in days (60 default, 90 for extended). */
   /** Rental period in days (any whole number; 60 when unset). */
   stageLengthDays?: number;
-  /** Optional secondary signer (homeowner / co-payer). When set, the
-   *  contract renders a second signature line that SignatureAPI fills
-   *  via the SECONDARY_SIGNATURE_FIELD position. */
-  secondaryRecipientName?: string | null;
+  /** Co-signers' names, in order (stageCoSigners). Each gets their own
+   *  initials and signature line; positions come back in
+   *  `fields.coSigners`, same order. */
+  coSignerNames?: string[];
   stageId: string;
   /** Itemized breakdown shown above the total. */
   lineItems?: ContractLineItem[];
@@ -228,8 +228,18 @@ export async function generateContractPdf(
   // Parties
   drawText("Parties", { size: 12, font: bold });
   y -= 18;
+  const coSignerNames = (input.coSignerNames ?? [])
+    .map((n) => (n ?? "").trim())
+    .filter(Boolean);
+  const hasCoSigners = coSignerNames.length > 0;
+  const coSignerList =
+    coSignerNames.length <= 2
+      ? coSignerNames.join(" and ")
+      : `${coSignerNames.slice(0, -1).join(", ")} and ${coSignerNames[coSignerNames.length - 1]}`;
   drawParagraph(
-    `This agreement is entered into between ${company} ("Stager") and ${input.clientName} ("Client") for the staging services described below.`
+    hasCoSigners
+      ? `This agreement is entered into between ${company} ("Stager") and ${input.clientName} ("Client"), together with ${coSignerList} ("${coSignerNames.length === 1 ? "Co-signer" : "Co-signers"}"), for the staging services described below.`
+      : `This agreement is entered into between ${company} ("Stager") and ${input.clientName} ("Client") for the staging services described below.`
   );
   y -= 6;
 
@@ -361,8 +371,10 @@ export async function generateContractPdf(
   // positions are computed from the actual layout and returned to the
   // caller, so the overlays always land on the drawn lines.
   const PAGE_HEIGHT = 792;
-  const hasSecondary = !!input.secondaryRecipientName;
-  const SIG_WIDTH = hasSecondary ? 220 : 260;
+  // Client alone: one wide box, exactly as before co-signers existed.
+  // With co-signers: a 2-column grid, rows of two (client first), that
+  // flows onto a new page when the next row doesn't fit.
+  const SIG_WIDTH = hasCoSigners ? 220 : 260;
   const SECOND_COL = 336; // 56 (left) + 220 (width) + 60 gap
   const currentPage = () => pdf.getPageCount(); // 1-indexed
   const ensureSpace = breakIfNeeded;
@@ -371,8 +383,21 @@ export async function generateContractPdf(
     top: PAGE_HEIGHT - baselineY,
     left,
   });
+  const colLeft = (index: number) => (index % 2 === 0 ? margin : SECOND_COL);
+  /**
+   * Move `y` to the next grid row: `pitch` down on this page, or — when
+   * that row and the `roomBelow` its labels need wouldn't fit — to a
+   * fresh page, `roomAbove` below its top so the overlay (drawn upward
+   * from the anchor) stays inside the margin.
+   */
+  const nextRow = (pitch: number, roomAbove: number, roomBelow: number) => {
+    const before = pdf.getPageCount();
+    ensureSpace(pitch + roomBelow);
+    if (pdf.getPageCount() !== before) y -= roomAbove;
+    else y -= pitch;
+  };
 
-  // Additional Fees block (client initials required).
+  // Additional Fees block (initials required from every signer).
   const feeLines = wrap(ARRIVAL_FEE_CLAUSE, 9);
   ensureSpace(24 + 16 + feeLines.length * 12 + 52 + 36);
   y -= 14;
@@ -403,17 +428,21 @@ export async function generateContractPdf(
   };
   drawInitialsBox(input.clientName, margin);
   const initials = toPos(y, margin);
-  let secondaryInitials: ContractFieldPos | undefined;
-  if (hasSecondary) {
-    drawInitialsBox(input.secondaryRecipientName!, SECOND_COL);
-    secondaryInitials = toPos(y, SECOND_COL);
-  }
+  const coInitials: ContractFieldPos[] = [];
+  coSignerNames.forEach((name, i) => {
+    const slot = i + 1; // the client holds slot 0
+    // Row pitch 52: the 24pt box above the next line clears this row's
+    // label (13pt below its line) with room to spare.
+    if (slot % 2 === 0) nextRow(52, 30, 20);
+    drawInitialsBox(name, colLeft(slot));
+    coInitials.push(toPos(y, colLeft(slot)));
+  });
   y -= 34;
 
   // Signature block(s). Same anchor/line relationship as before: the
   // overlay anchor sits 64pt below the header, the line 2pt under it.
   ensureSpace(18 + 64 + 36);
-  drawText(hasSecondary ? "Signatures" : "Client Signature", {
+  drawText(hasCoSigners ? "Signatures" : "Client Signature", {
     size: 12,
     font: bold,
   });
@@ -436,11 +465,15 @@ export async function generateContractPdf(
   };
   drawSigBox("Client", input.clientName, margin);
   const signature = toPos(y, margin);
-  let secondarySignature: ContractFieldPos | undefined;
-  if (hasSecondary) {
-    drawSigBox("Co-signer", input.secondaryRecipientName!, SECOND_COL);
-    secondarySignature = toPos(y, SECOND_COL);
-  }
+  const coSignatures: ContractFieldPos[] = [];
+  coSignerNames.forEach((name, i) => {
+    const slot = i + 1;
+    // Row pitch 104: the 60pt overlay above the next line clears this
+    // row's name and label (down to 30pt below its line).
+    if (slot % 2 === 0) nextRow(104, 64, 36);
+    drawSigBox("Co-signer", name, colLeft(slot));
+    coSignatures.push(toPos(y, colLeft(slot)));
+  });
 
   const bytes = await pdf.save();
   return {
@@ -448,8 +481,10 @@ export async function generateContractPdf(
     fields: {
       signature,
       initials,
-      ...(secondarySignature ? { secondarySignature } : {}),
-      ...(secondaryInitials ? { secondaryInitials } : {}),
+      coSigners: coSignerNames.map((_, i) => ({
+        signature: coSignatures[i],
+        initials: coInitials[i],
+      })),
     },
   };
 }
@@ -462,8 +497,9 @@ export type ContractFieldPos = { page: number; top: number; left: number };
 
 /** Where the envelope's places must go — computed per document. */
 export type ContractFieldPositions = {
+  /** The client (main signer). */
   signature: ContractFieldPos;
   initials: ContractFieldPos;
-  secondarySignature?: ContractFieldPos;
-  secondaryInitials?: ContractFieldPos;
+  /** One per co-signer, in the order of `coSignerNames`. */
+  coSigners: { signature: ContractFieldPos; initials: ContractFieldPos }[];
 };

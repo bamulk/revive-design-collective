@@ -49,6 +49,12 @@ import { renderTermBody } from "@/lib/contract-pdf";
 import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
 import { logActivity } from "@/lib/activity-log";
 import { parseStagedRooms, stagedRoomLabels } from "@/lib/staged-rooms";
+import {
+  coSignersPatchFromForm,
+  legacySecondaryColumns,
+  parseCoSignersInput,
+  stageCoSigners,
+} from "@/lib/co-signers";
 
 /**
  * Default destage = stage_date + 60 days. House staging contracts run
@@ -251,6 +257,21 @@ async function createStageCore(formData: FormData): Promise<string> {
   // `new_client_name` + optional email/phone (inline create). Handle both.
   let clientId = String(formData.get("client_id") || "");
   const newClientName = String(formData.get("new_client_name") || "").trim();
+  // Co-signers are checked against the client's email (the main signer
+  // at creation). Checked before any insert so a bad list leaves
+  // nothing behind.
+  let clientEmail: string | null = null;
+  if (clientId) {
+    const { data: existing } = await supabase
+      .from("clients")
+      .select("email")
+      .eq("id", clientId)
+      .maybeSingle();
+    clientEmail = typeof existing?.email === "string" ? existing.email : null;
+  } else if (newClientName) {
+    clientEmail = (formData.get("new_client_email") as string)?.trim() || null;
+  }
+  const coSignersPatch = coSignersPatchFromForm(formData, clientEmail);
   if (!clientId && newClientName) {
     const newClient = {
       name: newClientName,
@@ -302,13 +323,7 @@ async function createStageCore(formData: FormData): Promise<string> {
     primary_only:
       formData.get("primary_only") === "on" ||
       formData.get("primary_only") === "true",
-    secondary_recipient_name:
-      ((formData.get("secondary_recipient_name") as string) || "").trim() ||
-      null,
-    secondary_recipient_email:
-      ((formData.get("secondary_recipient_email") as string) || "")
-        .trim()
-        .toLowerCase() || null,
+    ...(coSignersPatch ?? {}),
     staged_rooms: parseStagedRooms(formData.get("staged_rooms")),
     agent_note: ((formData.get("agent_note") as string) || "").trim() || null,
     // Seller-handoff link. Minted up front so the agent's "not yours to
@@ -713,7 +728,7 @@ export async function resendSignatureForStageAction(
     const { data: stage } = await supabase
       .from("stages")
       .select(
-        "signature_envelope_id, signature_status, secondary_recipient_email",
+        "signature_envelope_id, signature_status, co_signers, secondary_recipient_name, secondary_recipient_email",
       )
       .eq("id", id)
       .single();
@@ -760,16 +775,16 @@ export async function resendSignatureForStageAction(
 
       // Legacy envelopes were created with the SignatureAPI default of
       // "sequential" routing — meaning only the next-in-line signer is
-      // notified, and resending the secondary just no-ops. If this
+      // notified, and resending a co-signer just no-ops. If this
       // envelope has multiple signers but isn't parallel (or has only
-      // 1 recipient when the stage now has a secondary), regenerate so
-      // both signers actually get an email.
+      // 1 recipient when the stage now has co-signers), regenerate so
+      // every signer actually gets an email.
       const routing = String(
         (envelope as unknown as { routing?: unknown }).routing ?? "",
       ).toLowerCase();
-      const stageHasSecondary = !!stage.secondary_recipient_email;
+      const stageHasCoSigners = stageCoSigners(stage).length > 0;
       const needsParallelRegen =
-        stageHasSecondary &&
+        stageHasCoSigners &&
         (signers.length < 2 || routing !== "parallel");
       if (needsParallelRegen) {
         await sendSignatureRequest(id);
@@ -1495,90 +1510,72 @@ export async function recordStagePaymentAction(
   }
 }
 
-export type UpdateSecondaryRecipientResult =
+export type UpdateCoSignersResult =
   | { ok: true; resentSignature: boolean }
   | { ok: false; error: string };
 
 /**
- * Set / update / remove the secondary signer + payer (homeowner) on a
- * stage after it was created.
+ * Set / change / clear a stage's co-signers after it was created (the
+ * Signature card's Co-signers editor).
  *
- * Form fields (all strings, can be empty for "remove"):
- *   - secondary_recipient_name
- *   - secondary_recipient_email
+ * Form field `co_signers`: a JSON list of { name, email } ("[]" clears
+ * it). Checked against the main signer's email (the seller when the
+ * stage was handed off, else the client).
  *
- * If a signature envelope was already sent for this stage and the
- * secondary contact info actually changed, we auto-re-trigger the
- * signature send so the new envelope includes both signers. Errors
- * during the re-send don't roll back the save — the admin can resend
- * manually from the signature card.
+ * If a signature envelope was already sent for this stage and the list
+ * actually changed, a fresh agreement goes to the main signer and every
+ * co-signer. Errors during the re-send don't roll back the save — the
+ * admin can resend manually from the signature card.
  */
-export async function updateStageSecondaryRecipientAction(
+export async function updateStageCoSignersAction(
   stageId: string,
   formData: FormData,
-): Promise<UpdateSecondaryRecipientResult> {
+): Promise<UpdateCoSignersResult> {
   try {
     await requireAdmin();
     const supabase = await createClient();
 
-    const name =
-      ((formData.get("secondary_recipient_name") as string) || "").trim();
-    const email =
-      ((formData.get("secondary_recipient_email") as string) || "")
-        .trim()
-        .toLowerCase();
-
-    if ((name && !email) || (!name && email)) {
-      return {
-        ok: false,
-        error: "Provide both a name and an email, or leave both blank to remove.",
-      };
-    }
-
     const { data: prev } = await supabase
       .from("stages")
       .select(
-        "secondary_recipient_name, secondary_recipient_email, signature_envelope_id",
+        "co_signers, secondary_recipient_name, secondary_recipient_email, signature_envelope_id, homeowner_name, homeowner_email, clients(name, email)",
       )
       .eq("id", stageId)
       .single();
+    if (!prev) return { ok: false, error: "Stage not found." };
 
-    const prevName = (prev?.secondary_recipient_name ?? "") as string;
-    const prevEmail = ((prev?.secondary_recipient_email ?? "") as string)
-      .toLowerCase();
+    const parsed = parseCoSignersInput(
+      formData.get("co_signers"),
+      stageRecipient(prev).email,
+    );
+    if (!parsed.ok) return { ok: false, error: parsed.error };
+    const signers = parsed.signers;
 
     const { error } = await supabase
       .from("stages")
-      .update({
-        secondary_recipient_name: name || null,
-        secondary_recipient_email: email || null,
-      })
+      .update({ co_signers: signers, ...legacySecondaryColumns(signers) })
       .eq("id", stageId);
     if (error) throw new Error(error.message);
 
-    // If a signature was already sent AND the secondary recipient
-    // actually changed, kick off a fresh envelope so the new signer
-    // gets a signing link (and so the contract reflects both names).
-    // We don't await in a blocking way — but server actions can't
-    // return before completing, so just run it and swallow errors.
+    // If a signature was already sent AND the list actually changed,
+    // kick off a fresh envelope so every signer gets a signing link (and
+    // the contract shows every name).
     let resentSignature = false;
-    const secondaryChanged = name !== prevName || email !== prevEmail;
-    if (prev?.signature_envelope_id && secondaryChanged) {
+    const before = JSON.stringify(stageCoSigners(prev));
+    const changed = before !== JSON.stringify(signers);
+    if (prev.signature_envelope_id && changed) {
       try {
         await sendSignatureFromStage(supabase, stageId);
         resentSignature = true;
       } catch (e) {
-        console.error(
-          "[updateStageSecondaryRecipientAction signature resend]",
-          e,
-        );
+        console.error("[updateStageCoSignersAction signature resend]", e);
       }
     }
 
     revalidatePath(`/stages/${stageId}`);
     return { ok: true, resentSignature };
   } catch (e: any) {
-    console.error("updateStageSecondaryRecipientAction:", e);
+    console.error("updateStageCoSignersAction:", e);
     return { ok: false, error: e?.message || "Save failed" };
   }
 }
@@ -1611,9 +1608,18 @@ export async function updateStageAction(id: string, formData: FormData) {
   //   (b) whether to auto-recompute destage_date when stage_date moves.
   const { data: prev } = await supabase
     .from("stages")
-    .select("status, stage_date, destage_date, stage_length_days, address, city")
+    .select(
+      "status, stage_date, destage_date, stage_length_days, address, city, homeowner_name, homeowner_email, clients(name, email)",
+    )
     .eq("id", id)
     .single();
+  // Co-signers: only when this form has them (the stage edit form
+  // doesn't — they're edited on the Signature card), so a save never
+  // wipes the list. Checked against the main signer's email.
+  const coSignersPatch = coSignersPatchFromForm(
+    formData,
+    prev ? stageRecipient(prev).email : null,
+  );
   const pricing = parsePricingFromForm(formData);
   const stageDate = (formData.get("stage_date") as string) || null;
   const submittedDestage =
@@ -1660,13 +1666,6 @@ export async function updateStageAction(id: string, formData: FormData) {
     primary_only:
       formData.get("primary_only") === "on" ||
       formData.get("primary_only") === "true",
-    secondary_recipient_name:
-      ((formData.get("secondary_recipient_name") as string) || "").trim() ||
-      null,
-    secondary_recipient_email:
-      ((formData.get("secondary_recipient_email") as string) || "")
-        .trim()
-        .toLowerCase() || null,
   };
   // Zillow link: only what this form changed; see zillowUrlPatch.
   const zillowPatch = zillowUrlPatch(formData, prev ?? null, {
@@ -1684,7 +1683,12 @@ export async function updateStageAction(id: string, formData: FormData) {
     : {};
   const { error } = await supabase
     .from("stages")
-    .update({ ...payload, ...zillowPatch, ...extensionFeePatch })
+    .update({
+      ...payload,
+      ...zillowPatch,
+      ...extensionFeePatch,
+      ...(coSignersPatch ?? {}),
+    })
     .eq("id", id);
   if (error) throw new Error(error.message);
   // No link after this save (address changed, lookup unfinished)? Find

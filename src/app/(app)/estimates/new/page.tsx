@@ -7,7 +7,7 @@ import ClientSelect from "@/components/ClientSelect";
 import PropertyDetailsFields from "@/components/PropertyDetailsFields";
 import ExtraFeesFields from "@/components/ExtraFeesFields";
 import CustomLineItemsFields from "@/components/CustomLineItemsFields";
-import SecondaryRecipientFields from "@/components/SecondaryRecipientFields";
+import CoSignersFields from "@/components/CoSignersFields";
 import SubmitButton from "@/components/SubmitButton";
 import { requireEstimateAccess } from "@/lib/permissions";
 
@@ -122,7 +122,7 @@ export default async function NewEstimatePage({
 
         <ExtraFeesFields />
 
-        <SecondaryRecipientFields />
+        <CoSignersFields />
 
         <SubmitButton pendingLabel="Creating estimate…">
           Create estimate

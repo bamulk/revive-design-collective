@@ -20,6 +20,7 @@ import {
 } from "@/lib/pricing";
 import { after } from "next/server";
 import { linkZillowIfMissing, zillowUrlPatch } from "@/lib/zillow-link";
+import { coSignersPatchFromForm, stageCoSigners } from "@/lib/co-signers";
 
 /** Generates a 32-char URL-safe token for the public accept link. */
 function newToken(): string {
@@ -79,6 +80,20 @@ function parsePricingFromForm(formData: FormData) {
     lineItems,
     amount: breakdown.total + travelFee + lineItemsTotal,
   };
+}
+
+/** The client's email, for the "co-signer can't be the main signer"
+ *  check. An estimate's signer is always its client. */
+async function clientEmailOf(
+  supabase: SupabaseClient,
+  clientId: string,
+): Promise<string | null> {
+  const { data } = await supabase
+    .from("clients")
+    .select("email")
+    .eq("id", clientId)
+    .maybeSingle();
+  return typeof data?.email === "string" ? data.email : null;
 }
 
 export async function createEstimateAction(formData: FormData) {
@@ -169,13 +184,8 @@ export async function createEstimateAction(formData: FormData) {
     stage_length_days: stageLengthDays,
     notes: (formData.get("notes") as string) || null,
     status: "estimate" as const,
-    secondary_recipient_name:
-      ((formData.get("secondary_recipient_name") as string) || "").trim() ||
-      null,
-    secondary_recipient_email:
-      ((formData.get("secondary_recipient_email") as string) || "")
-        .trim()
-        .toLowerCase() || null,
+    // Co-signers from the form (only when it has the field).
+    ...(coSignersPatchFromForm(formData, await clientEmailOf(supabase, clientId)) ?? {}),
     estimate_token: newToken(),
   };
 
@@ -307,13 +317,9 @@ export async function updateEstimateAction(stageId: string, formData: FormData) 
     destage_date: destageDateIn,
     stage_length_days: stageLengthDays,
     notes: (formData.get("notes") as string) || null,
-    secondary_recipient_name:
-      ((formData.get("secondary_recipient_name") as string) || "").trim() ||
-      null,
-    secondary_recipient_email:
-      ((formData.get("secondary_recipient_email") as string) || "")
-        .trim()
-        .toLowerCase() || null,
+    // Co-signers from the form (only when it has the field; otherwise
+    // the row's list is left alone).
+    ...(coSignersPatchFromForm(formData, await clientEmailOf(supabase, clientId)) ?? {}),
   };
 
   const { error } = await supabase
@@ -393,7 +399,7 @@ async function sendEstimateEmailFor(
     const { data: stage } = await supabase
       .from("stages")
       .select(
-        "id, address, amount, estimate_token, status, secondary_recipient_email, clients(name, email)",
+        "id, address, amount, estimate_token, status, co_signers, secondary_recipient_name, secondary_recipient_email, clients(name, email)",
       )
       .eq("id", stageId)
       .single();
@@ -465,16 +471,16 @@ async function sendEstimateEmailFor(
       </div>
     `;
 
-    // CC the secondary recipient when set so the homeowner / co-payer
-    // sees the estimate alongside the primary client.
-    const secondaryEmail =
-      typeof (stage as any).secondary_recipient_email === "string"
-        ? (stage as any).secondary_recipient_email.trim().toLowerCase()
-        : "";
-    const cc =
-      secondaryEmail && secondaryEmail !== c.email.toLowerCase()
-        ? [secondaryEmail]
-        : [];
+    // CC every co-signer so all the partners see the estimate
+    // alongside the client.
+    const clientLower = c.email.trim().toLowerCase();
+    const cc = Array.from(
+      new Set(
+        stageCoSigners(stage as any)
+          .map((s) => s.email)
+          .filter((e) => e !== clientLower),
+      ),
+    );
 
     const { id: messageId } = await sendEmail({
       to: c.email,

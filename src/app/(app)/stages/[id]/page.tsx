@@ -39,7 +39,8 @@ import StageExtensions, {
   StageExtensionsFallback,
 } from "./_StageExtensions";
 import StageActivity, { StageActivityFallback } from "./_StageActivity";
-import SecondaryRecipientSection from "@/components/SecondaryRecipientSection";
+import CoSignersSection from "@/components/CoSignersSection";
+import { stageCoSigners } from "@/lib/co-signers";
 import CrewSection from "@/components/CrewSection";
 import InlineStageFields, {
   InlineLockboxField,
@@ -725,8 +726,8 @@ export default async function StageDetailPage({
 
       {/* Signature + Invoice sections are admin-only. Employees don't
           handle contracts or billing — they just stage and destage.
-          The Signature card now hosts the secondary signer / payer
-          editor inline so the contract recipients live in one place. */}
+          The Signature card now hosts the co-signers editor inline so
+          the contract recipients live in one place. */}
       {isAdmin && (
         <HandoffSection
           stageId={id}
@@ -882,10 +883,9 @@ export default async function StageDetailPage({
         )}
 
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
-          <SecondaryRecipientSection
+          <CoSignersSection
             stageId={id}
-            name={stage.secondary_recipient_name ?? null}
-            email={stage.secondary_recipient_email ?? null}
+            signers={stageCoSigners(stage)}
             hasSignatureEnvelope={!!stage.signature_envelope_id}
             bare
           />

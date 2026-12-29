@@ -11,6 +11,12 @@ export function isSignatureConfigured(): boolean {
   return !!process.env.SIGNATURE_API_KEY;
 }
 
+type FieldPosition = {
+  page: number;
+  top: number;
+  left: number;
+};
+
 type CreateEnvelopeInput = {
   title: string;
   /** Publicly-fetchable URL of the PDF to sign. */
@@ -20,15 +26,17 @@ type CreateEnvelopeInput = {
     email: string;
   };
   /**
-   * Optional second signer. When set, BOTH signers must complete their
-   * signature for the envelope to finalize. A second signature field is
-   * placed at `secondaryPosition` and addressed to a separate
-   * recipient_key so each signer gets their own signing link.
+   * Co-signers, each with their own signature and initials places.
+   * Every signer must complete for the envelope to finalize; each is a
+   * separate recipient (`cosigner_1`, `cosigner_2`, …) with their own
+   * signing link.
    */
-  secondaryRecipient?: {
+  coSigners?: {
     name: string;
     email: string;
-  };
+    signature: FieldPosition;
+    initials: FieldPosition;
+  }[];
   /**
    * The `key` of the signature field. Used internally by SignatureAPI;
    * doesn't need to appear in the PDF when we supply a fixed position.
@@ -47,21 +55,9 @@ type CreateEnvelopeInput = {
     top: number;
     left: number;
   };
-  /** Position for the secondary signer's signature field. */
-  secondaryPosition?: {
-    page: number;
-    top: number;
-    left: number;
-  };
   /** Fixed position for a REQUIRED initials place (client) — used for
    *  the contract's Additional Fees acknowledgement. */
   initialsPosition?: {
-    page: number;
-    top: number;
-    left: number;
-  };
-  /** Initials place for the secondary signer. */
-  secondaryInitialsPosition?: {
     page: number;
     top: number;
     left: number;
@@ -81,19 +77,19 @@ export async function createEnvelope(
   if (!apiKey) throw new Error("SIGNATURE_API_KEY not configured");
 
   const placeKey = input.signaturePlaceKey || "client_signature";
-  const secondaryPlaceKey = "secondary_signature";
-  const hasSecondary = !!input.secondaryRecipient;
+  const coSigners = input.coSigners ?? [];
+  const coKey = (i: number) => `cosigner_${i + 1}`;
 
   const places: Array<Record<string, unknown>> = [
     { key: placeKey, type: "signature", recipient_key: "client" },
   ];
-  if (hasSecondary) {
+  coSigners.forEach((_, i) => {
     places.push({
-      key: secondaryPlaceKey,
+      key: `${coKey(i)}_signature`,
       type: "signature",
-      recipient_key: "secondary",
+      recipient_key: coKey(i),
     });
-  }
+  });
 
   const fixedPositions: Array<Record<string, unknown>> = [];
   if (input.position) {
@@ -104,14 +100,14 @@ export async function createEnvelope(
       left: input.position.left,
     });
   }
-  if (hasSecondary && input.secondaryPosition) {
+  coSigners.forEach((s, i) => {
     fixedPositions.push({
-      place_key: secondaryPlaceKey,
-      page: input.secondaryPosition.page,
-      top: input.secondaryPosition.top,
-      left: input.secondaryPosition.left,
+      place_key: `${coKey(i)}_signature`,
+      page: s.signature.page,
+      top: s.signature.top,
+      left: s.signature.left,
     });
-  }
+  });
 
   // Initials places (Additional Fees acknowledgement). Every place on
   // an envelope must be completed by its recipient, so these are
@@ -130,17 +126,21 @@ export async function createEnvelope(
       height: 24,
     });
   }
-  if (hasSecondary && input.secondaryInitialsPosition) {
-    places.push({ key: "secondary_initials", type: "initials", recipient_key: "secondary" });
+  coSigners.forEach((s, i) => {
+    places.push({
+      key: `${coKey(i)}_initials`,
+      type: "initials",
+      recipient_key: coKey(i),
+    });
     fixedPositions.push({
-      place_key: "secondary_initials",
-      page: input.secondaryInitialsPosition.page,
-      top: input.secondaryInitialsPosition.top,
-      left: input.secondaryInitialsPosition.left,
+      place_key: `${coKey(i)}_initials`,
+      page: s.initials.page,
+      top: s.initials.top,
+      left: s.initials.left,
       width: 90,
       height: 24,
     });
-  }
+  });
 
   const document: Record<string, unknown> = {
     format: "pdf",
@@ -157,24 +157,23 @@ export async function createEnvelope(
       email: input.recipient.email,
     },
   ];
-  if (hasSecondary) {
+  coSigners.forEach((s, i) => {
     recipients.push({
       type: "signer",
-      key: "secondary",
-      name: input.secondaryRecipient!.name,
-      email: input.secondaryRecipient!.email,
+      key: coKey(i),
+      name: s.name,
+      email: s.email,
     });
-  }
+  });
 
   const body: Record<string, unknown> = {
     title: input.title,
     documents: [document],
     recipients,
-    // Multi-signer envelopes default to "sequential" routing — the
-    // second signer doesn't get their email until the first one signs.
-    // For our split-payment use case both should be notified
-    // simultaneously and can sign in any order.
-    ...(hasSecondary ? { routing: "parallel" } : {}),
+    // Multi-signer envelopes default to "sequential" routing — each
+    // signer doesn't get their email until the one before signs. Every
+    // signer should be notified at once and sign in any order.
+    ...(recipients.length > 1 ? { routing: "parallel" } : {}),
   };
 
   const res = await fetch(`${BASE_URL}/envelopes`, {

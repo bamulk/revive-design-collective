@@ -36,4 +36,4 @@ export const ARRIVAL_FEE_CLAUSE =
   `the home is inaccessible ($${ARRIVAL_FEE_REASONS.house_inaccessible.amount}), ` +
   `or the home is not ready for staging ($${ARRIVAL_FEE_REASONS.house_not_ready.amount}), ` +
   `the indicated fee applies per occurrence and will be invoiced separately. ` +
-  `Client initials below to acknowledge.`;
+  `Each signer initials below to acknowledge.`;

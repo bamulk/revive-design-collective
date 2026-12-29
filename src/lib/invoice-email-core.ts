@@ -15,6 +15,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateInvoiceFor } from "@/lib/invoice-generate-core";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
+import { stageCoSigners } from "@/lib/co-signers";
 
 function escapeHtml(s: string): string {
   return s
@@ -45,7 +46,7 @@ export async function sendInvoiceEmailFor(
     const { data: stage } = await supabase
       .from("stages")
       .select(
-        "id, address, amount, invoice_pdf_url, agent_note, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email)",
+        "id, address, amount, invoice_pdf_url, agent_note, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email)",
       )
       .eq("id", stageId)
       .single();
@@ -144,17 +145,17 @@ export async function sendInvoiceEmailFor(
       </div>
     `;
 
-    // CC the secondary recipient when set so the homeowner / co-payer
-    // receives the invoice alongside the primary client. Resend ignores
-    // an empty cc array, so only include it when there's an address.
-    const secondaryEmail =
-      typeof (stage as any).secondary_recipient_email === "string"
-        ? (stage as any).secondary_recipient_email.trim().toLowerCase()
-        : "";
-    const cc =
-      secondaryEmail && secondaryEmail !== recipientEmail.toLowerCase()
-        ? [secondaryEmail]
-        : [];
+    // CC every co-signer so all the partners on the transaction receive
+    // the invoice alongside the main recipient. Resend ignores an empty
+    // cc array, so only include it when there's an address.
+    const recipientLower = recipientEmail.trim().toLowerCase();
+    const cc = Array.from(
+      new Set(
+        stageCoSigners(stage as any)
+          .map((s) => s.email)
+          .filter((e) => e !== recipientLower),
+      ),
+    );
 
     const { id: messageId } = await sendEmail({
       to: recipientEmail,
