@@ -9,6 +9,7 @@ import ClientInfoForm from "@/components/ClientInfoForm";
 import ClientStagesCards from "@/components/ClientStagesCards";
 import { invoiceNumberFor } from "@/lib/invoice-pdf";
 import { requireTeamMember } from "@/lib/permissions";
+import { applyCrewHorizonAll, crewHorizonISO } from "@/lib/crew-horizon";
 import { formatMDY } from "@/lib/time";
 import InvoiceStatusBadge from "@/components/InvoiceStatusBadge";
 import { fmtMoney } from "@/lib/custom-invoice";
@@ -50,13 +51,18 @@ export default async function ClientDetailPage({
 
   if (!client) notFound();
 
-  const { data: stages } = await supabase
+  const { data: allStages } = await supabase
     .from("stages")
     .select(
       "id, address, status, stage_date, destage_date, amount, paid_at, payment_method, invoice_generated_at",
     )
     .eq("client_id", id)
     .order("created_at", { ascending: false });
+  // Crew only see upcoming stages / destages within the next few days,
+  // same as every other stage list.
+  const stages = isAdmin
+    ? allStages
+    : applyCrewHorizonAll((allStages ?? []) as any[], crewHorizonISO());
 
   // Standalone invoices billed to this client (cleaning, furniture,
   // split stage billing) — separate from the per-stage invoices above.

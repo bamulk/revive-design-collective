@@ -23,18 +23,20 @@ export default async function StageFees({
     .eq("stage_id", stageId)
     .order("reported_at", { ascending: false });
 
+  // Stagers and lead stagers see what was reported, never the fee or
+  // its invoice: those fields are left out of what reaches the browser.
   const fees: FeeRow[] = (data ?? []).map((f: any) => ({
     id: f.id,
     reasons: Array.isArray(f.reasons) ? f.reasons : [],
     note: f.note ?? null,
-    amount: Number(f.amount ?? 0),
+    amount: isAdmin ? Number(f.amount ?? 0) : 0,
     status: f.status,
     reported_by_name: f.reported_by_name ?? null,
     reported_at: f.reported_at,
-    invoice_number: f.invoice_number ?? null,
-    pdf_url: f.pdf_url ?? null,
-    sent_at: f.sent_at ?? null,
-    paid_at: f.paid_at ?? null,
+    invoice_number: isAdmin ? (f.invoice_number ?? null) : null,
+    pdf_url: isAdmin ? (f.pdf_url ?? null) : null,
+    sent_at: isAdmin ? (f.sent_at ?? null) : null,
+    paid_at: isAdmin ? (f.paid_at ?? null) : null,
   }));
 
   return (

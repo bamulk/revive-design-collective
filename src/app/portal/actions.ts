@@ -2,6 +2,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPortalMagicLink } from "@/lib/portal-link";
+import { emailIlikePattern, sameEmail } from "@/lib/email-match";
 
 /**
  * Request a magic-link sign-in for the client portal.
@@ -27,12 +28,14 @@ export async function requestPortalLinkAction(
   // Look up the client by email (case-insensitive). Use the admin
   // client so this check isn't blocked by RLS (the requester is anon).
   const admin = createAdminClient();
-  const { data: client } = await admin
+  // Escaped pattern + exact re-check: `_` / `%` must not match a
+  // different client's address.
+  const { data: rows } = await admin
     .from("clients")
     .select("id, email")
-    .ilike("email", email)
-    .limit(1)
-    .maybeSingle();
+    .ilike("email", emailIlikePattern(email))
+    .limit(5);
+  const client = (rows ?? []).find((r) => sameEmail(r.email, email)) ?? null;
 
   if (!client) {
     // Mask the lookup time so a wrong email isn't faster than a real one.

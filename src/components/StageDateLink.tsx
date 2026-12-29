@@ -3,7 +3,8 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Live-link the destage_date input to stage_date + 60 days while the
+ * Live-link the destage_date input to stage_date + the stage's term
+ * (`daysOffset`, 60 unless the stage says otherwise) while the
  * user types. We only auto-fill when destage is empty OR when its
  * current value still matches the previous auto-fill — once the user
  * types their own date, we stop touching it.
@@ -62,6 +63,13 @@ export default function StageDateLink({
       if (destage!.value !== lastAutoRef.current) {
         lastAutoRef.current = null;
       }
+    }
+
+    // A destage date already on file at exactly stage + term counts as
+    // the auto value, so moving the stage date carries it along (the
+    // server's save does the same).
+    if (destage.value && destage.value === addDays(stage.value, daysOffset)) {
+      lastAutoRef.current = destage.value;
     }
 
     stage.addEventListener("change", onStageChange);

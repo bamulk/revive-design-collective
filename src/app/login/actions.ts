@@ -3,6 +3,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
 import { emailButton } from "@/lib/email-button";
+import { emailIlikePattern, sameEmail } from "@/lib/email-match";
 
 /**
  * Public "forgot password" sender for the login page.
@@ -28,11 +29,14 @@ export async function sendPasswordResetAction(
   }
   try {
     const admin = createAdminClient();
-    const { data: profile } = await admin
+    // Escaped pattern + exact re-check: `_` / `%` must not match
+    // someone else's address.
+    const { data: rows } = await admin
       .from("profiles")
-      .select("id, full_name")
-      .ilike("email", email)
-      .maybeSingle();
+      .select("id, full_name, email")
+      .ilike("email", emailIlikePattern(email))
+      .limit(5);
+    const profile = (rows ?? []).find((r) => sameEmail(r.email, email));
     if (!profile) return { ok: true };
 
     const baseUrl = (

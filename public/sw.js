@@ -88,8 +88,13 @@ self.addEventListener("fetch", (event) => {
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return;
 
-  // Supabase Storage images — stale-while-revalidate.
+  // Supabase Storage images — stale-while-revalidate. Video (and any
+  // byte-range request) goes straight to the network: the answer is a
+  // 206 partial response, which the Cache API refuses to store.
   if (isSupabaseStorage(url)) {
+    if (req.headers.has("range") || req.destination === "video" || req.destination === "audio") {
+      return;
+    }
     event.respondWith(staleWhileRevalidate(event, req));
     return;
   }
@@ -153,9 +158,17 @@ async function staleWhileRevalidate(event, req) {
   const cached = await cache.match(req);
   const refresh = fetch(req)
     .then(async (res) => {
-      if (res.ok) {
-        await cache.put(req, res.clone());
-        trimCache(cache, IMAGE_CACHE_MAX_ENTRIES);
+      // Only whole (200) images are cached. A 206 partial (video, range
+      // request) makes cache.put throw, and that used to turn a good
+      // response into a failed one.
+      const type = res.headers.get("content-type") || "";
+      if (res.status === 200 && type.startsWith("image/")) {
+        try {
+          await cache.put(req, res.clone());
+          trimCache(cache, IMAGE_CACHE_MAX_ENTRIES);
+        } catch {
+          // Caching is best-effort; the response itself is still good.
+        }
       }
       return res;
     })
@@ -272,8 +285,10 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: "/icon-192.png",
-      badge: "/icon-192.png",
+      // /icon-192.png never existed. No `badge`: Android draws it from
+      // the alpha channel only, and the app icon is fully opaque, so it
+      // would show as a blank square.
+      icon: "/icon.png",
       data: { url: data.url ?? "/" },
       tag: data.tag,
     }),

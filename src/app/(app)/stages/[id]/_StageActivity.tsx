@@ -10,18 +10,30 @@ import { condense, type ActivityRow } from "@/lib/activity-items";
  * blocks the stage page's first paint. Visible to any internal user
  * (activity_log RLS = is_internal_user()).
  */
-export default async function StageActivity({ stageId }: { stageId: string }) {
+export default async function StageActivity({
+  stageId,
+  isAdmin,
+}: {
+  stageId: string;
+  isAdmin: boolean;
+}) {
   const supabase = await createClient();
-  const { data } = await supabase
+  let query = supabase
     .from("activity_log")
     .select(
       "id, kind, actor_id, actor_name, actor_email, stage_id, stage_address, details, created_at",
     )
-    .eq("stage_id", stageId)
+    .eq("stage_id", stageId);
+  // Stagers and lead stagers see no money: payment entries are left out
+  // of the query, and any amount in the rest is dropped before it is
+  // sent to the browser.
+  if (!isAdmin) query = query.neq("kind", "payment_recorded");
+  const { data } = await query
     .order("created_at", { ascending: false })
     .limit(500);
 
-  const items = condense((data ?? []) as ActivityRow[]);
+  const rows = (data ?? []) as ActivityRow[];
+  const items = condense(isAdmin ? rows : rows.map(withoutMoney));
 
   return (
     <CollapsibleSection
@@ -37,6 +49,18 @@ export default async function StageActivity({ stageId }: { stageId: string }) {
       />
     </CollapsibleSection>
   );
+}
+
+/** Money-looking keys never shown to the crew (e.g. arrival_issue's fee). */
+const MONEY_KEY = /amount|price|total|fee|paid|invoice|discount/i;
+
+function withoutMoney(row: ActivityRow): ActivityRow {
+  if (!row.details) return row;
+  const details: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row.details)) {
+    if (!MONEY_KEY.test(k)) details[k] = v;
+  }
+  return { ...row, details };
 }
 
 /** Suspense placeholder mirroring the collapsed section header. */

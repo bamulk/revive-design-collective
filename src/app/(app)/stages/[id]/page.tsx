@@ -369,12 +369,16 @@ export default async function StageDetailPage({
       </div>
 
       <StageDetailsSwitch
+        // Admin only: the edit form carries every price field, and a
+        // prop on this client switch is sent to the browser whether or
+        // not it is shown.
         form={
+        isAdmin ? (
         <StageEditForm
           stageId={id}
           className="bg-white dark:bg-slate-900 border rounded-xl p-5 space-y-4"
         >
-          <StageDateLink />
+          <StageDateLink daysOffset={Number(stage.stage_length_days) || 60} />
           <label className="block text-sm">
             Address
             <input
@@ -527,6 +531,7 @@ export default async function StageDetailPage({
             </div>
           </div>
         </StageEditForm>
+        ) : null
         }
         readOnly={
         <section className="bg-white dark:bg-slate-900 border rounded-xl p-5 space-y-4">
@@ -971,7 +976,7 @@ export default async function StageDetailPage({
 
       {/* Activity history for this stage (all team members). */}
       <Suspense fallback={<StageActivityFallback />}>
-        <StageActivity stageId={id} />
+        <StageActivity stageId={id} isAdmin={isAdmin} />
       </Suspense>
 
     </div>

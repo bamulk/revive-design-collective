@@ -1,8 +1,12 @@
 /**
  * IndexedDB outbox for stage photos taken with no signal.
  *
- * When an upload fails from a network error (or the device is plainly
- * offline), the compressed photo is stored here instead of being lost.
+ * Every photo picked on a stage is stored here BEFORE it is uploaded and
+ * removed once the upload succeeds, so a photo survives a dropped
+ * connection, a closed tab or a crash mid-upload. While the uploader is
+ * still trying it, the item is marked live (`liveUntil`) so the drain
+ * leaves it alone; it is released straight away when that try fails, or
+ * on its own after a couple of minutes if the tab went away.
  * PhotoOutboxPill drains the queue whenever connectivity returns.
  *
  * Client-side only. Blobs persist across app restarts (IndexedDB), so
@@ -21,7 +25,21 @@ export type OutboxPhoto = {
   kind?: "listing" | "condition";
   createdAt: number;
   attempts: number;
+  /** Until this time (ms) the uploader on screen owns it; the drain
+   *  skips it. Missing / past = free for the drain. */
+  liveUntil?: number;
+  /** Set when the drain gave up for good on this one (see `giveUp`). */
+  failure?: "too_large";
 };
+
+/** How long a picked photo stays with its uploader before the drain may
+ *  take it over (covers a tab closed in the middle of an upload). */
+export const LIVE_UPLOAD_MS = 2 * 60 * 1000;
+
+/** True while the uploader on screen still owns this item. */
+export function isLive(item: OutboxPhoto, now: number = Date.now()): boolean {
+  return (item.liveUntil ?? 0) > now;
+}
 
 const DB_NAME = "shs-photo-outbox";
 const STORE = "photos";
@@ -68,7 +86,7 @@ function notify() {
 }
 
 export async function addToOutbox(
-  item: Omit<OutboxPhoto, "createdAt" | "attempts">,
+  item: Omit<OutboxPhoto, "createdAt" | "attempts" | "failure">,
 ): Promise<void> {
   await tx("readwrite", (s) =>
     s.put({ ...item, createdAt: Date.now(), attempts: 0 }),
@@ -84,6 +102,23 @@ export async function listOutbox(): Promise<OutboxPhoto[]> {
 export async function removeFromOutbox(id: string): Promise<void> {
   await tx("readwrite", (s) => s.delete(id));
   notify();
+}
+
+/** Hand a live item over to the drain (its upload on screen failed). */
+export async function releaseFromUploader(id: string): Promise<void> {
+  const item = await tx<OutboxPhoto | undefined>("readonly", (s) => s.get(id));
+  if (!item) return;
+  await tx("readwrite", (s) => s.put({ ...item, liveUntil: 0 }));
+  notify();
+}
+
+/** Stop retrying this one (e.g. too large to ever upload). */
+export async function giveUp(
+  item: OutboxPhoto,
+  failure: NonNullable<OutboxPhoto["failure"]>,
+  attempts: number,
+): Promise<void> {
+  await tx("readwrite", (s) => s.put({ ...item, attempts, failure }));
 }
 
 export async function bumpAttempts(item: OutboxPhoto): Promise<void> {
@@ -105,7 +140,8 @@ export async function clearOutbox(): Promise<void> {
 export async function resetAllAttempts(): Promise<void> {
   const items = await listOutbox();
   for (const item of items) {
-    if ((item.attempts ?? 0) > 0) {
+    // A photo too large to upload stays failed: retrying can't help.
+    if ((item.attempts ?? 0) > 0 && !item.failure) {
       await tx("readwrite", (s) => s.put({ ...item, attempts: 0 }));
     }
   }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { Loader2, Check } from "lucide-react";
 import { updateStageFieldAction } from "@/app/(app)/stages/actions";
 
@@ -194,14 +194,30 @@ function InlineField({
   const [pending, startTransition] = useTransition();
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // Last value the server has, to compare against and to go back to.
+  const saved = useRef(initial);
 
   function save() {
-    if (value === initial) return; // no-op if unchanged
+    if (value === saved.current) return; // no-op if unchanged
+    const attempted = value;
     setErr(null);
     startTransition(async () => {
-      const res = await updateStageFieldAction(stageId, field, value);
-      if (!res.ok) setErr(res.error);
-      else setSavedAt(Date.now());
+      let reason: string;
+      try {
+        const res = await updateStageFieldAction(stageId, field, attempted);
+        if (res.ok) {
+          saved.current = attempted;
+          setSavedAt(Date.now());
+          return;
+        }
+        reason = res.error;
+      } catch {
+        reason = "no connection";
+      }
+      // Put the saved value back so the field never shows a date or
+      // code that didn't save, and say why.
+      setValue(saved.current);
+      setErr(`Not saved: ${reason}.`.replace(/\.\.$/, "."));
     });
   }
 
@@ -236,14 +252,29 @@ function InlineNotes({
   const [pending, startTransition] = useTransition();
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const saved = useRef(initial);
 
   function save() {
-    if (value === initial) return;
+    if (value === saved.current) return;
+    const attempted = value;
     setErr(null);
     startTransition(async () => {
-      const res = await updateStageFieldAction(stageId, "notes", value);
-      if (!res.ok) setErr(res.error);
-      else setSavedAt(Date.now());
+      let reason: string;
+      try {
+        const res = await updateStageFieldAction(stageId, "notes", attempted);
+        if (res.ok) {
+          saved.current = attempted;
+          setSavedAt(Date.now());
+          return;
+        }
+        reason = res.error;
+      } catch {
+        reason = "no connection";
+      }
+      // Notes keep what was typed (a paragraph is too much to lose);
+      // the message says it isn't saved, and leaving the box again
+      // retries.
+      setErr(`Not saved: ${reason}. Tap out of the box to retry.`.replace(/\.\. /, ". "));
     });
   }
 

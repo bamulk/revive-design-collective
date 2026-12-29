@@ -1,6 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import {
+  startTransition,
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, Loader2 } from "lucide-react";
@@ -11,12 +17,16 @@ import {
   type CreateStageFormState,
 } from "@/app/(app)/stages/actions";
 import { PendingVideosContext } from "./pending-videos-context";
+import { FormPendingContext } from "./SubmitButton";
 
 type VideoStatus = { name: string; state: "waiting" | "uploading" | "done" | "error"; error?: string };
 
 /**
  * Client shell around the New Stage form. A failed create shows its
- * reason inline with every input left as typed. A successful create
+ * reason inline with every input left as typed — which is why it
+ * submits through onSubmit and calls the action itself: given as the
+ * form's `action`, React 19 resets every uncontrolled field when the
+ * action ends, even when it failed. A successful create
  * returns the new id; any videos picked are then uploaded straight to
  * storage under that id (they can't ride the form post) before the
  * page moves to the new stage.
@@ -31,10 +41,10 @@ export default function NewStageForm({
   /** 0 disables video picking (storage for large files isn't set up). */
   videoMaxBytes?: number;
 }) {
-  const [state, formAction] = useActionState<CreateStageFormState, FormData>(
-    createStageFormAction,
-    null,
-  );
+  const [state, formAction, creating] = useActionState<
+    CreateStageFormState,
+    FormData
+  >(createStageFormAction, null);
   const [videos, setVideosState] = useState<File[]>([]);
   const [progress, setProgress] = useState<VideoStatus[] | null>(null);
   const router = useRouter();
@@ -100,7 +110,15 @@ export default function NewStageForm({
         maxBytes: videoMaxBytes,
       }}
     >
-      <form action={formAction} className={className}>
+      <form
+        className={className}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (creating || stageId) return;
+          const fd = new FormData(e.currentTarget);
+          startTransition(() => formAction(fd));
+        }}
+      >
         {state && "error" in state && (
           <div
             role="alert"
@@ -154,7 +172,9 @@ export default function NewStageForm({
         )}
 
         <fieldset disabled={!!stageId} className="contents">
-          {children}
+          <FormPendingContext.Provider value={creating}>
+            {children}
+          </FormPendingContext.Provider>
         </fieldset>
       </form>
     </PendingVideosContext.Provider>

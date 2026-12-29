@@ -1,28 +1,26 @@
 "use client";
 
-import { startTransition } from "react";
+import { startTransition, useState } from "react";
 import { useRouter } from "next/navigation";
+import { AlertCircle } from "lucide-react";
 import { useStageEdit } from "./StageEditClient";
+import { FormPendingContext } from "@/components/SubmitButton";
 
 /**
  * Edit-form wrapper.
  *
- * On submit it flips to the read-only view IMMEDIATELY (client state) and
- * fires the save as a background fetch() to /api/stages/[id]. The user
- * never waits on a spinner: the transition is instant and the write
- * happens behind it. (A fetch, not a Server Action, so Next never
- * re-renders the route as part of the submit — no loading screen.)
+ * On submit it posts the form to /api/stages/[id] (a fetch, not a Server
+ * Action, so Next never re-renders the route as part of the submit — no
+ * loading screen) and STAYS on the form until the save comes back:
+ *   - saved: flip to the read-only view and router.refresh() inside a
+ *     transition so it re-syncs with the saved values in the background;
+ *   - refused or unreachable: stay in edit mode with everything as typed
+ *     and show the server's reason above the buttons' row.
  *
- * After a SUCCESSFUL save we router.refresh() inside a transition so the
- * read-only view re-syncs with the saved values in the background (the
- * current UI stays put while the fresh payload streams in). Without this
- * the page — and the 60s router cache — kept showing the pre-edit
- * values, which made every save look like it didn't stick. (The old
- * post-save "loading screen" this refresh was once blamed for was really
- * the RouteLoader overlay, fixed separately; this form is data-no-loader.)
- *
- * On failure we surface an alert and re-open the form so the edit isn't
- * silently lost.
+ * Submitted through onSubmit, not a form `action`: React 19 resets an
+ * action form's fields when the action ends, even on failure, which
+ * would throw away what was typed. (This form is data-no-loader for the
+ * RouteLoader overlay.)
  */
 export default function StageEditForm({
   stageId,
@@ -33,32 +31,59 @@ export default function StageEditForm({
   className?: string;
   children: React.ReactNode;
 }) {
-  const { exitEdit, enterEdit } = useStageEdit();
+  const { exitEdit } = useStageEdit();
   const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (saving) return;
+    const formData = new FormData(e.currentTarget);
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/stages/${stageId}`, {
+        method: "POST",
+        body: formData,
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as
+          | { error?: string }
+          | null;
+        setError(
+          body?.error
+            ? `Not saved: ${body.error}`
+            : `Not saved (the server answered ${res.status}). Your changes are still here; try Save again.`,
+        );
+        return;
+      }
+      exitEdit();
+      // Pull the saved values into the read-only view.
+      startTransition(() => router.refresh());
+    } catch {
+      setError(
+        "Not saved: the server couldn't be reached. Your changes are still here; try Save again when you have signal.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <form
-      className={className}
-      data-no-loader
-      action={(formData) => {
-        // Flip to the read-only view right away — no waiting on the save.
-        exitEdit();
-        fetch(`/api/stages/${stageId}`, { method: "POST", body: formData })
-          .then((res) => {
-            if (!res.ok) {
-              alert("Couldn't save the stage. Re-opening your edits.");
-              enterEdit();
-              return;
-            }
-            // Pull the saved values into the read-only view.
-            startTransition(() => router.refresh());
-          })
-          .catch(() => {
-            alert("Couldn't save the stage. Re-opening your edits.");
-            enterEdit();
-          });
-      }}
-    >
-      {children}
+    <form className={className} data-no-loader onSubmit={onSubmit}>
+      <FormPendingContext.Provider value={saving}>
+        {children}
+      </FormPendingContext.Provider>
+      {error && (
+        <p
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 px-3 py-2.5 text-sm text-rose-800 dark:text-rose-200"
+        >
+          <AlertCircle size={16} className="mt-0.5 shrink-0" />
+          <span>{error}</span>
+        </p>
+      )}
     </form>
   );
 }

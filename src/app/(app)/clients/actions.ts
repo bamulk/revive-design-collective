@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdmin } from "@/lib/require-admin";
+import { requireTeamMember } from "@/lib/permissions";
 
 /**
  * Email the client a magic-link sign-in for the portal. Admin-only.
@@ -39,6 +40,9 @@ export async function sendPortalLinkAction(
 }
 
 export async function createClientAction(formData: FormData) {
+  // Any team member: the Clients page's Add a client form is open to
+  // stagers and lead stagers too.
+  await requireTeamMember();
   const supabase = await createClient();
   const payload = {
     name: String(formData.get("name") || "").trim(),
@@ -55,6 +59,8 @@ export async function createClientAction(formData: FormData) {
 }
 
 export async function updateClientAction(id: string, formData: FormData) {
+  // Any team member: stagers and lead stagers edit client details.
+  await requireTeamMember();
   const supabase = await createClient();
   const payload = {
     name: String(formData.get("name") || "").trim(),
@@ -85,11 +91,14 @@ export async function deleteClientAction(id: string) {
 /**
  * Merge one or more "loser" clients into a "keep" client:
  *
- * 1. Reassign every stage on a loser to the keeper.
- * 2. Backfill the keeper's contact fields (email/phone/address) from the
- *    losers when the keeper has them empty.
- * 3. Append loser notes onto the keeper.
- * 4. Delete the losers.
+ * 1. Backfill the keeper's contact fields (email/phone/address) from the
+ *    losers when the keeper has them empty, and append loser notes.
+ * 2. Reassign every stage and invoice on a loser to the keeper.
+ * 3. Carry a loser's portal sign-in (auth_user_id) over when the keeper
+ *    has none, so the person keeps seeing their stages.
+ * 4. Delete the losers — only once every move above has succeeded.
+ *
+ * Admin only (the merge page is admin-only).
  *
  * Idempotent — re-running with the same args after a successful merge is
  * a no-op (the losers are gone).
@@ -98,6 +107,7 @@ export async function mergeClientsAction(
   keepId: string,
   loserIds: string[]
 ): Promise<void> {
+  await requireAdmin();
   if (!keepId) throw new Error("Pick a client to keep");
   const ids = loserIds.filter((id) => id && id !== keepId);
   if (ids.length === 0) throw new Error("Pick at least one client to merge in");
@@ -106,7 +116,7 @@ export async function mergeClientsAction(
 
   const { data: rows, error: fetchErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, address, notes")
+    .select("id, name, email, phone, address, notes, auth_user_id")
     .in("id", [keepId, ...ids]);
   if (fetchErr) throw new Error(fetchErr.message);
 
@@ -144,7 +154,43 @@ export async function mergeClientsAction(
     .from("stages")
     .update({ client_id: keepId })
     .in("client_id", ids);
-  if (stageErr) throw new Error(stageErr.message);
+  if (stageErr) throw new Error(`Couldn't move the stages: ${stageErr.message}`);
+
+  // Move the standalone invoices too — otherwise the delete below sets
+  // their client to null (on delete set null) and they drop off every
+  // client page and the portal.
+  const { error: invErr } = await supabase
+    .from("invoices")
+    .update({ client_id: keepId })
+    .in("client_id", ids);
+  if (invErr) throw new Error(`Couldn't move the invoices: ${invErr.message}`);
+
+  // Portal sign-in: auth_user_id is unique, so free it on the loser
+  // first, then set it on the keeper. If the keeper can't take it, put
+  // it back on the loser and stop, so nobody loses portal access.
+  const linked = !keep.auth_user_id
+    ? losers.find((l) => l.auth_user_id)
+    : undefined;
+  if (linked) {
+    const { error: clearErr } = await supabase
+      .from("clients")
+      .update({ auth_user_id: null })
+      .eq("id", linked.id);
+    if (clearErr) {
+      throw new Error(`Couldn't move the portal sign-in: ${clearErr.message}`);
+    }
+    const { error: linkErr } = await supabase
+      .from("clients")
+      .update({ auth_user_id: linked.auth_user_id })
+      .eq("id", keepId);
+    if (linkErr) {
+      await supabase
+        .from("clients")
+        .update({ auth_user_id: linked.auth_user_id })
+        .eq("id", linked.id);
+      throw new Error(`Couldn't move the portal sign-in: ${linkErr.message}`);
+    }
+  }
 
   // Delete the losers.
   const { error: delErr } = await supabase

@@ -74,20 +74,28 @@ export default function TimeEntryEditor({
           setError("Clock-out must be after clock-in.");
           return;
         }
+        if (co.getTime() > Date.now() + 60_000) {
+          setError("Times can't be in the future.");
+          return;
+        }
         setSaving(true);
         try {
-          if (isEdit) {
-            await updateEntryAction(entryId!, ci.toISOString(), co.toISOString());
-          } else {
-            await addEntryAction(ci.toISOString(), co.toISOString());
+          // The server also refuses entries overlapping the person's
+          // others, and says which one.
+          const res = isEdit
+            ? await updateEntryAction(entryId!, ci.toISOString(), co.toISOString())
+            : await addEntryAction(ci.toISOString(), co.toISOString());
+          if (!res.ok) {
+            setError(res.error);
+            return;
           }
           setOpen(false);
           if (!isEdit) {
             setInVal("");
             setOutVal("");
           }
-        } catch (err: any) {
-          setError(err?.message || "Couldn't save the entry.");
+        } catch {
+          setError("Couldn't save the entry: no connection. Try again.");
         } finally {
           setSaving(false);
         }

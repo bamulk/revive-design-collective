@@ -30,8 +30,28 @@ export default function PullToRefresh() {
   const [animate, setAnimate] = useState(false);
 
   useEffect(() => {
+    /** True when the touch began inside a box of its own that is scrolled
+     *  down (a list, a dialog, the board's columns): pulling there scrolls
+     *  that box back up and must not refresh the page. */
+    function inScrolledBox(target: EventTarget | null): boolean {
+      let el = target instanceof Element ? target : null;
+      while (el && el !== document.body && el !== document.documentElement) {
+        if (el.scrollTop > 0) {
+          const oy = getComputedStyle(el).overflowY;
+          if (oy === "auto" || oy === "scroll" || oy === "overlay") return true;
+        }
+        el = el.parentElement;
+      }
+      return false;
+    }
+
     function onStart(e: TouchEvent) {
-      if (refreshingRef.current || window.scrollY > 0 || e.touches.length !== 1) {
+      if (
+        refreshingRef.current ||
+        window.scrollY > 0 ||
+        e.touches.length !== 1 ||
+        inScrolledBox(e.target)
+      ) {
         active.current = false;
         return;
       }

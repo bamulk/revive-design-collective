@@ -551,13 +551,13 @@ export default async function DashboardPage() {
           Zillow. Streamed in; the section hides itself when nothing
           matches so the dashboard stays clean. */}
       <Suspense fallback={null}>
-        <PendingListingsSection />
+        <PendingListingsSection isAdmin={isAdmin} />
       </Suspense>
 
       {/* Contingency removals — active stages with a contingency-
           removal date, soonest first. Hides itself when none are set. */}
       <Suspense fallback={null}>
-        <ContingencyRemovalsSection />
+        <ContingencyRemovalsSection isAdmin={isAdmin} />
       </Suspense>
 
       {/* Sacramento market — days-to-pending trend (Zillow, cached

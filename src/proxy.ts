@@ -90,5 +90,14 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  // The PWA manifest and the service worker script are static files with
+  // no private data, and they have to be reachable without a session:
+  // browsers fetch the manifest WITHOUT cookies (the <link rel="manifest">
+  // carries no crossorigin="use-credentials"), so behind the login
+  // redirect even a signed-in browser was handed the login page instead
+  // of the manifest; and a device whose session has lapsed must still be
+  // able to pick up a new sw.js. Both are exact matches ($), so no page
+  // or API route can inherit the exemption. The icons the manifest lists
+  // are .png and already skipped by the image rule.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest\\.webmanifest$|sw\\.js$|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
 };

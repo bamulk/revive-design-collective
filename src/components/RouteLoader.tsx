@@ -34,13 +34,29 @@ export default function RouteLoader() {
       const link = target.closest("a[href]") as HTMLAnchorElement | null;
       if (link) {
         const href = link.getAttribute("href") ?? "";
-        // Only internal navigation (not external links, anchors, or tel/sms/mailto).
+        // Only internal navigation (not external links, anchors, or
+        // tel/sms/mailto), and only to ANOTHER path: the overlay is
+        // cleared by a pathname change, so a link that only changes the
+        // query string or hash (e.g. the time clock's ?week=) would
+        // leave it up until the 8s timeout. Modified clicks open a new
+        // tab and never navigate this one.
+        let samePath = false;
+        try {
+          samePath = new URL(href, window.location.href).pathname === pathname;
+        } catch {
+          samePath = false;
+        }
         if (
           href.startsWith("/") &&
           !href.startsWith("//") &&
           !link.target &&
           !link.hasAttribute("download") &&
-          href !== pathname
+          !samePath &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.shiftKey &&
+          !e.altKey &&
+          e.button === 0
         ) {
           setLoading(true);
           return;

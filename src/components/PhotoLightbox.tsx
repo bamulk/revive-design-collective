@@ -77,15 +77,26 @@ export default function PhotoLightbox({ photos, children, onDelete }: Props) {
     resetZoom();
     setOpenIdx(null);
   }
+  // Updater form + a ref for the count: the keydown listener is set up
+  // once per open, so a plain `openIdx` here would stay at the photo it
+  // opened on and the arrow keys would only ever move one step.
+  const countRef = useRef(photos.length);
+  useEffect(() => {
+    countRef.current = photos.length;
+  }, [photos.length]);
   function next() {
-    if (openIdx === null) return;
     resetZoom();
-    setOpenIdx((openIdx + 1) % photos.length);
+    setOpenIdx((i) =>
+      i === null || countRef.current === 0 ? i : (i + 1) % countRef.current,
+    );
   }
   function prev() {
-    if (openIdx === null) return;
     resetZoom();
-    setOpenIdx((openIdx - 1 + photos.length) % photos.length);
+    setOpenIdx((i) =>
+      i === null || countRef.current === 0
+        ? i
+        : (i - 1 + countRef.current) % countRef.current,
+    );
   }
 
   // Keyboard nav + lock the body scroll while the lightbox is up.

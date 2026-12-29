@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertCircle, CloudUpload, Loader2 } from "lucide-react";
 import {
   uploadConditionPhotoAction,
@@ -10,11 +11,14 @@ import { useKeyboardOpen } from "@/lib/use-keyboard-open";
 import {
   OUTBOX_EVENT,
   bumpAttempts,
+  giveUp,
+  isLive,
   isNetworkError,
   listOutbox,
   removeFromOutbox,
   resetAllAttempts,
 } from "@/lib/photo-outbox";
+import { MAX_PHOTO_UPLOAD_BYTES } from "@/lib/photo-upload-limit";
 
 /**
  * Floating pill (above the bottom nav) showing photos parked in the
@@ -27,10 +31,14 @@ import {
  *   same photo concurrently (per-tab ref remains as a fallback).
  * - Each photo carries its outbox id as client_key → deterministic
  *   storage path server-side → a re-send of an already-delivered photo
- *   fails with "already exists" and is treated as delivered.
- * - Items are only removed after success; a photo that keeps being
- *   REJECTED (not network trouble) stops retrying after MAX_ATTEMPTS
- *   and the pill flips to a tappable "couldn't upload — tap to retry".
+ *   is recognised there and counts as delivered.
+ * - Photos the uploader on screen is still sending (live) are skipped.
+ * - Items are only removed after success. One that fails is counted and
+ *   SKIPPED, so it never holds up the photos behind it; after
+ *   MAX_ATTEMPTS the pill flips to a tappable "couldn't upload — tap to
+ *   retry". One too large for the request limit is given up on at once
+ *   (tap removes it). Only being plainly offline stops the run.
+ * - The page refreshes once at the end of a run that delivered anything.
  */
 const MAX_ATTEMPTS = 8;
 
@@ -40,8 +48,10 @@ function isAlreadyDelivered(e: unknown): boolean {
 }
 
 export default function PhotoOutboxPill() {
+  const router = useRouter();
   const [pending, setPending] = useState(0);
   const [failed, setFailed] = useState(0);
+  const [tooLarge, setTooLarge] = useState(0);
   const [draining, setDraining] = useState(false);
   const drainingRef = useRef(false);
   // Fixed-bottom element — hide while the iOS keyboard is open (same
@@ -50,9 +60,11 @@ export default function PhotoOutboxPill() {
 
   const refreshCounts = useCallback(async () => {
     try {
-      const items = await listOutbox();
+      // Live items are the uploader's own, shown on its tiles, not here.
+      const items = (await listOutbox()).filter((i) => !isLive(i));
       setPending(items.filter((i) => (i.attempts ?? 0) < MAX_ATTEMPTS).length);
       setFailed(items.filter((i) => (i.attempts ?? 0) >= MAX_ATTEMPTS).length);
+      setTooLarge(items.filter((i) => i.failure === "too_large").length);
     } catch {
       // IndexedDB unavailable (private mode) — pill just stays hidden.
     }
@@ -65,11 +77,18 @@ export default function PhotoOutboxPill() {
     const run = async () => {
       drainingRef.current = true;
       setDraining(true);
+      let delivered = 0;
       try {
         const items = await listOutbox();
         for (const item of items) {
-          if (!navigator.onLine) break;
+          if (!navigator.onLine) break; // plainly offline — retry later
           if ((item.attempts ?? 0) >= MAX_ATTEMPTS) continue;
+          if (isLive(item)) continue; // the uploader on screen has it
+          if (item.blob.size > MAX_PHOTO_UPLOAD_BYTES) {
+            // Can never pass the request limit; don't let it block.
+            await giveUp(item, "too_large", MAX_ATTEMPTS);
+            continue;
+          }
           try {
             const fd = new FormData();
             fd.set(
@@ -81,29 +100,48 @@ export default function PhotoOutboxPill() {
             fd.set("client_key", item.id);
             // Condition photos go back into the condition set; anything
             // else (incl. items queued before `kind` existed) is listing.
-            if (item.kind === "condition") {
-              await uploadConditionPhotoAction(item.stageId, fd);
-            } else {
-              await uploadStagePhotoAction(item.stageId, fd);
+            const res =
+              item.kind === "condition"
+                ? await uploadConditionPhotoAction(item.stageId, fd)
+                : await uploadStagePhotoAction(item.stageId, fd);
+            if (res && res.ok === false) {
+              if (res.code === "too_large") {
+                await giveUp(item, "too_large", MAX_ATTEMPTS);
+              } else {
+                // Server said no — count it and move on to the next one.
+                await bumpAttempts(item);
+                console.error("[photo-outbox] upload refused:", item.id, res.error);
+              }
+              continue;
             }
             await removeFromOutbox(item.id);
+            delivered++;
           } catch (e) {
             if (isAlreadyDelivered(e)) {
               // A previous attempt landed but we never saw the response.
               await removeFromOutbox(item.id);
+              delivered++;
               continue;
             }
-            if (isNetworkError(e)) break; // still offline — retry later
-            // Server rejected it — count the attempt; MAX_ATTEMPTS
-            // flips it into the "couldn't upload" state.
+            if (!navigator.onLine) break;
+            // A network-shaped failure while online (a dropped request,
+            // a gateway page) or anything else: count it and skip past,
+            // so one bad photo can't stall the queue.
             await bumpAttempts(item);
-            console.error("[photo-outbox] upload failed:", item.id, e);
+            console.error(
+              "[photo-outbox] upload failed:",
+              item.id,
+              isNetworkError(e) ? "(network)" : "",
+              e,
+            );
           }
         }
       } finally {
         drainingRef.current = false;
         setDraining(false);
         void refreshCounts();
+        // One refresh for the whole run, not one per photo.
+        if (delivered > 0) startTransition(() => router.refresh());
       }
     };
 
@@ -121,7 +159,7 @@ export default function PhotoOutboxPill() {
     } else {
       await run();
     }
-  }, [refreshCounts]);
+  }, [refreshCounts, router]);
 
   useEffect(() => {
     void refreshCounts();
@@ -146,8 +184,19 @@ export default function PhotoOutboxPill() {
   const total = pending + failed;
   if (total === 0 || keyboardOpen) return null;
 
+  // When every failed photo is too large, a tap clears them (a retry
+  // can't help); otherwise it retries the failed ones.
+  const onlyTooLarge = failed > 0 && tooLarge === failed;
   const retryFailed = () => {
     void (async () => {
+      if (onlyTooLarge) {
+        const items = await listOutbox();
+        for (const i of items) {
+          if (i.failure === "too_large") await removeFromOutbox(i.id);
+        }
+        await refreshCounts();
+        return;
+      }
       await resetAllAttempts();
       await drain();
     })();
@@ -169,6 +218,12 @@ export default function PhotoOutboxPill() {
         <>
           <Loader2 size={13} className="animate-spin" />
           Uploading {pending} saved photo{pending === 1 ? "" : "s"}…
+        </>
+      ) : onlyTooLarge ? (
+        <>
+          <AlertCircle size={13} />
+          {failed} photo{failed === 1 ? " is" : "s are"} too large to upload
+          (over {MAX_PHOTO_UPLOAD_BYTES / 1048576} MB) — tap to remove
         </>
       ) : failed > 0 ? (
         <>
