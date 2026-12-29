@@ -12,8 +12,11 @@
 // (recipient.completed) is NOT the agreement being signed. Until every
 // signer is done such an event is stored as signature_status "partial".
 //
-// A completion the re-fetch can't check (SignatureAPI down) changes nothing
-// and answers 503, so SignatureAPI delivers it again later.
+// A completion the re-fetch doesn't confirm yet (it can lag a moment behind
+// the last signer) answers 409, and one it can't check (SignatureAPI down)
+// answers 503. Both change nothing, so SignatureAPI delivers the event again
+// later: that retry is the only net. Once the stage is signed both answer
+// 200 instead, since nothing is left to confirm.
 
 import { NextResponse } from "next/server";
 import { createClient as createAdminClient } from "@supabase/supabase-js";
@@ -125,7 +128,7 @@ export async function POST(req: Request) {
   const { data: stageRow, error: lookupErr } = await sb
     .from("stages")
     .select(
-      "id, invoice_pdf_url, invoice_sent_at, signature_completed_at, signed_pdf_url",
+      "id, invoice_pdf_url, invoice_sent_at, signature_status, signature_completed_at, signed_pdf_url",
     )
     .eq("signature_envelope_id", envelopeId)
     .single();
@@ -185,16 +188,32 @@ export async function POST(req: Request) {
     envelopeStatus,
     recipientsAllDone,
   });
-  if (decision === "retry") {
-    // Nothing is written; SignatureAPI retries non-2xx deliveries.
-    console.warn("[signature webhook] completion not checkable, retry:", {
+  const alreadySigned = !!stageRow.signature_completed_at;
+  if (decision === "unconfirmed" || decision === "retry") {
+    // Nothing is written either way.
+    if (alreadySigned) {
+      return NextResponse.json({
+        ok: true,
+        stage_id: stageRow.id,
+        completed: false,
+        decision,
+        envelope_status: envelopeStatus || null,
+      });
+    }
+    // Non-2xx, so a real completion the re-fetch was a moment behind on (or
+    // couldn't reach) is delivered again.
+    console.warn("[signature webhook] completion not confirmed, nothing changed:", {
+      decision,
       envelopeId,
       stageId: stageRow.id,
+      envelopeStatus,
     });
-    return NextResponse.json({ ok: false, decision }, { status: 503 });
+    return NextResponse.json(
+      { ok: false, decision },
+      { status: decision === "retry" ? 503 : 409 },
+    );
   }
   const isCompleted = decision === "signed";
-  const alreadySigned = !!stageRow.signature_completed_at;
 
   const update: Record<string, unknown> = {};
 
@@ -226,16 +245,23 @@ export async function POST(req: Request) {
       }
     }
   } else if (!alreadySigned) {
-    // Not every signer is done. One signer finishing is stored as
-    // "partial": never a word with "signed" or "complete" in it, which
-    // other screens read as the whole agreement signed. Any other event
-    // name that would read that way (an envelope.completed the re-fetch
-    // doesn't confirm) leaves the status as it was.
+    // status_only: not every signer is done. One signer finishing is stored
+    // as "partial": never a word with "signed" or "complete" in it, which
+    // other screens read as the whole agreement signed. Once partial, only
+    // a problem (bounce, reject, decline, fail, cancel) replaces it, so a
+    // later routine event doesn't hide that someone has signed. An event
+    // name that would read as signed (recipient.signed, say) leaves the
+    // status as it was.
     const recipientDone = signals.some(
       (s) => s.startsWith("recipient.") && s.endsWith(".completed"),
     );
+    const isProblem = /bounce|reject|declin|fail|cancel/.test(event);
+    const isPartial =
+      String(stageRow.signature_status ?? "").toLowerCase() === "partial";
     if (recipientDone) {
       update.signature_status = "partial";
+    } else if (isPartial && !isProblem) {
+      // keep "partial"
     } else if (!/sign|complete/.test(event)) {
       update.signature_status = event || "updated";
     }
