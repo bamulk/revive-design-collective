@@ -27,23 +27,24 @@ export default async function OutstandingCustomInvoicesSection() {
   const supabase = await createClient();
   const { data: open } = await supabase
     .from("invoices")
-    .select("id, invoice_number, title, reference, bill_to_name, total, status, invoice_date, due_date, sent_at")
+    .select("id, invoice_number, title, reference, bill_to_name, total, status, invoice_date, due_date, sent_at, invoice_payments(amount)")
     .in("status", ["draft", "sent"])
     .gt("total", 0)
     .order("invoice_date", { ascending: true });
 
-  const openRows = (open ?? []) as OpenRow[];
-  const ids = openRows.map((i) => i.id);
+  // Payments so far come embedded in each invoice row; they are taken
+  // off here and not passed on.
   const paidById = new Map<string, number>();
-  if (ids.length > 0) {
-    const { data: pays } = await supabase
-      .from("invoice_payments")
-      .select("invoice_id, amount")
-      .in("invoice_id", ids);
-    for (const p of (pays ?? []) as { invoice_id: string; amount: number | string | null }[]) {
-      paidById.set(p.invoice_id, (paidById.get(p.invoice_id) ?? 0) + Number(p.amount ?? 0));
-    }
-  }
+  const openRows = (
+    (open ?? []) as (OpenRow & {
+      invoice_payments?: { amount: number | string | null }[] | null;
+    })[]
+  ).map(({ invoice_payments, ...i }) => {
+    let paid = 0;
+    for (const p of invoice_payments ?? []) paid += Number(p.amount ?? 0);
+    paidById.set(i.id, paid);
+    return i as OpenRow;
+  });
 
   const rows = openRows
     .map((i) => ({

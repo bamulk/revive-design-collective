@@ -10,7 +10,7 @@ import {
   ClipboardList,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { fetchAllRows } from "@/lib/fetch-all";
+import { getViewer } from "@/lib/session";
 import { Card, PageHeader, LinkButton } from "@/components/ui";
 import TeamTag from "@/components/TeamTag";
 import TodayMap, { type TodayMapPin } from "@/components/TodayMap";
@@ -118,19 +118,6 @@ export default async function DashboardPage() {
 
   const supabase = await createClient();
 
-  // Role lookup so we can gate the inline "Mark paid" controls.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: me } = user
-    ? await supabase
-        .from("profiles")
-        .select("role")
-        .eq("id", user.id)
-        .single()
-    : { data: null };
-  const isAdmin = me?.role === "admin";
-
   // Build today's ISO string in PACIFIC time. Vercel servers run in
   // UTC, so `new Date().getFullYear()` etc. would give UTC's date and
   // "today" would roll over at 4-5 PM Pacific. The helper formats in
@@ -140,23 +127,46 @@ export default async function DashboardPage() {
 
   // The Outstanding invoices and Currently-staged sections are
   // streamed in via their own async server components below so they
-  // don't block first paint. We only pull the status-count rollup
-  // and the today rows here.
+  // don't block first paint. Here: who is looking (shared with the
+  // layout; gates the inline "Mark paid" controls), the status counts,
+  // the YTD count and the today rows, all at once.
+  //
+  // Counts are head-only queries (no rows come back). Estimates aren't
+  // part of the active pipeline, so every count leaves them out.
+  const countStages = () =>
+    supabase
+      .from("stages")
+      .select("id", { count: "exact", head: true })
+      .neq("status", "estimate");
+  // Stages YTD = anything booked or staged this calendar year. Falls
+  // back to created_at when stage_date is null so freshly-booked
+  // stages without a confirmed date still count. The year is Pacific
+  // so a stage created Jan 1 PST doesn't get counted as the prior year
+  // (which it would in UTC); created_at is compared as the UTC day it
+  // was stored on, as before.
+  const currentYear = Number(todayLocalISO.slice(0, 4));
   const [
-    rows,
+    viewer,
+    scheduledCount,
+    stagedCount,
+    destagedCount,
+    completedCount,
+    ytdDated,
+    ytdUndated,
     { data: todayRows },
   ] = await Promise.all([
-      // Estimates aren't part of the active pipeline — exclude from the
-      // dashboard count rollups. This is every non-estimate stage ever
-      // (~800 and growing), so page past the 1000-row cap.
-      fetchAllRows((from, to) =>
-        supabase
-          .from("stages")
-          .select("id, status, stage_date, created_at")
-          .neq("status", "estimate")
-          .order("id")
-          .range(from, to),
-      ),
+      getViewer(),
+      countStages().eq("status", "scheduled"),
+      countStages().eq("status", "staged"),
+      countStages().eq("status", "destaged"),
+      countStages().eq("status", "completed"),
+      countStages()
+        .gte("stage_date", `${currentYear}-01-01`)
+        .lte("stage_date", `${currentYear}-12-31`),
+      countStages()
+        .is("stage_date", null)
+        .gte("created_at", `${currentYear}-01-01T00:00:00Z`)
+        .lt("created_at", `${currentYear + 1}-01-01T00:00:00Z`),
       // Rows that belong on Today:
       //   - upcoming stages (scheduled) with stage_date <= today
       //   - destages: jobs in the 'destaged' status whose destage_date
@@ -174,6 +184,13 @@ export default async function DashboardPage() {
           `and(stage_date.lte.${todayLocalISO},status.eq.scheduled),and(destage_date.eq.${todayLocalISO},status.eq.destaged)`,
         ),
     ]);
+  const user = viewer.user;
+  const isAdmin = viewer.isAdmin;
+  // A count that failed would read as 0; show the error screen instead,
+  // as the full-row query did.
+  for (const c of [scheduledCount, stagedCount, destagedCount, completedCount, ytdDated, ytdUndated]) {
+    if (c.error) throw new Error(c.error.message);
+  }
 
   // Fetch the first photo for each stage that's on today's list, plus
   // compute miles-from-warehouse from the cached lat/lng (or geocode now if
@@ -202,7 +219,7 @@ export default async function DashboardPage() {
 
   const todayRowsList = (todayRows ?? []) as any[];
   const stageIds = todayRowsList.map((r) => r.id);
-  const warehouse = todayRowsList.length > 0 ? await getWarehouseCoords() : null;
+  const warehouse = todayRowsList.length > 0 ? getWarehouseCoords() : null;
 
   // First-photo path is cached on the stages row itself by trigger
   // (migration 028). No more separate stage_photos scan.
@@ -358,26 +375,14 @@ export default async function DashboardPage() {
   // date-range aggregate. Filtering them by YTD would, for example,
   // exclude a "scheduled" job whose stage_date is next month even
   // though it's clearly still an upcoming job. So we count everything
-  // that isn't already filtered out by the query (estimates excluded
-  // server-side).
-  const counts = new Map<string, number>();
-  for (const r of rows ?? []) {
-    counts.set(r.status, (counts.get(r.status) ?? 0) + 1);
-  }
-
-  // Stages YTD = anything booked or staged this calendar year. Falls
-  // back to created_at when stage_date is null so freshly-booked
-  // stages without a confirmed date still count. Year is taken from
-  // Pacific so a stage created Jan 1 PST doesn't get counted as the
-  // prior year (which it would in UTC).
-  const currentYear = Number(todayPacificISO().slice(0, 4));
-  const yearPrefix = `${currentYear}-`;
-  let ytdCount = 0;
-  for (const r of rows ?? []) {
-    const d =
-      r.stage_date ?? (r.created_at ? String(r.created_at).slice(0, 10) : null);
-    if (d && d.startsWith(yearPrefix)) ytdCount += 1;
-  }
+  // that isn't an estimate.
+  const counts = new Map<string, number>([
+    ["scheduled", scheduledCount.count ?? 0],
+    ["staged", stagedCount.count ?? 0],
+    ["destaged", destagedCount.count ?? 0],
+    ["completed", completedCount.count ?? 0],
+  ]);
+  const ytdCount = (ytdDated.count ?? 0) + (ytdUndated.count ?? 0);
 
   // Background geocode any Today rows we couldn't show coords for.
   // Runs AFTER the dashboard response is sent so it never blocks

@@ -1,5 +1,5 @@
 import { PageHeader } from "@/components/ui";
-import { createClient } from "@/lib/supabase/server";
+import { getViewer } from "@/lib/session";
 import PasskeyManager from "@/components/PasskeyManager";
 
 /**
@@ -8,15 +8,10 @@ import PasskeyManager from "@/components/PasskeyManager";
  * team members, so no extra role check here.
  */
 export default async function AccountPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name, role")
-    .eq("id", user!.id)
-    .maybeSingle();
+  // Shared with the layout: no extra lookup.
+  const viewer = await getViewer();
+  const user = viewer.user;
+  const profile = { full_name: viewer.fullName, role: viewer.role };
 
   return (
     <div className="space-y-6 max-w-2xl">

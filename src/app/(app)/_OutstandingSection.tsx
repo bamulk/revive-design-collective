@@ -25,7 +25,7 @@ export default async function OutstandingSection() {
   const { data: unpaidRows } = await supabase
     .from("stages")
     .select(
-      "id, address, amount, stage_date, destage_date, status, invoice_sent_at, invoice_generated_at, invoice_reminder_count, invoice_reminder_last_at, homeowner_name, homeowner_email, clients(id, name, email)",
+      "id, address, amount, stage_date, destage_date, status, invoice_sent_at, invoice_generated_at, invoice_reminder_count, invoice_reminder_last_at, homeowner_name, homeowner_email, clients(id, name, email), stage_payments(amount)",
     )
     .is("paid_at", null)
     .gt("amount", 0)
@@ -35,15 +35,15 @@ export default async function OutstandingSection() {
     .order("stage_date", { ascending: true, nullsFirst: false });
 
   // Part payments already received come off: the list and the total
-  // show the balance left, not the full price.
-  const ids = (unpaidRows ?? []).map((r: any) => r.id as string);
-  const { data: payments } = ids.length
-    ? await supabase
-        .from("stage_payments")
-        .select("stage_id, amount")
-        .in("stage_id", ids)
-    : { data: [] as { stage_id: string; amount: number }[] };
-  const paidByStage = ledgerTotals(payments ?? []);
+  // show the balance left, not the full price. They come embedded in
+  // each stage row.
+  const paidByStage = ledgerTotals(
+    (unpaidRows ?? []).flatMap((r: any) =>
+      ((r.stage_payments ?? []) as { amount: number | string | null }[]).map(
+        (p) => ({ stage_id: r.id as string, amount: p.amount }),
+      ),
+    ),
+  );
   const unpaidList = (unpaidRows ?? [])
     .map((r: any) => ({
       ...r,
