@@ -45,11 +45,13 @@ export default function NewStageForm({
     if (!state || !("id" in state) || handled.current === state.id) return;
     handled.current = state.id;
     const stageId = state.id;
+    // The stage page says when the agent's choice email did not go out.
+    const stageUrl = `/stages/${stageId}${state.choiceEmailSent ? "" : "?choice=unsent"}`;
     const queue = videos;
 
     (async () => {
       if (queue.length === 0) {
-        router.push(`/stages/${stageId}`);
+        router.push(stageUrl);
         return;
       }
       const statuses: VideoStatus[] = queue.map((f) => ({ name: f.name, state: "waiting" }));
@@ -83,7 +85,7 @@ export default function NewStageForm({
       }
       // All good → go. Any failure → stay so the message is readable,
       // with a link through to the stage (it was created either way).
-      if (failures === 0) router.push(`/stages/${stageId}`);
+      if (failures === 0) router.push(stageUrl);
     })();
   }, [state, videos, router]);
 
@@ -142,7 +144,7 @@ export default function NewStageForm({
             {!uploading && progress.some((p) => p.state === "error") && stageId && (
               <p className="text-xs text-slate-600 dark:text-slate-400">
                 The stage was saved. You can add the video again from{" "}
-                <Link href={`/stages/${stageId}`} className="text-brand underline">
+                <Link href={`/stages/${stageId}${state && "choiceEmailSent" in state && !state.choiceEmailSent ? "?choice=unsent" : ""}`} className="text-brand underline">
                   the stage page
                 </Link>
                 .

@@ -4,6 +4,8 @@ import { createClient as createAdminClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { sendSignatureFromStage } from "@/lib/signature-send-core";
 import { isSignatureConfigured } from "@/lib/signature";
+import { handoffRefusal } from "@/lib/handoff-guard";
+import { notifyAgreementNotSent } from "@/lib/notify";
 
 function admin() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -13,7 +15,49 @@ function admin() {
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
-export type HandoffResult = { ok: true } | { ok: false; error: string };
+/** sent is false when the choice was saved but the agreement did not go
+ *  out; the admins have been told and send it themselves. */
+export type HandoffResult = { ok: true; sent: boolean } | { ok: false; error: string };
+
+const USED_MESSAGE = "This link has already been used or is no longer valid.";
+
+/** What the stage needs for the refusal check, read with the token. */
+const STAGE_COLUMNS =
+  "id, address, signature_envelope_id, signature_completed_at, signature_status, signed_pdf_url, client:clients(name, email)";
+
+/**
+ * Sends the agreement after the agent's choice was saved. A failure (or
+ * signing not set up) is not the agent's to fix: the admins get a push to
+ * send it from the stage page, and the agent is told the team will.
+ */
+async function sendAfterChoice(
+  sb: ReturnType<typeof admin>,
+  stage: { id: string; address?: string | null },
+  chosen: string,
+  where: string,
+): Promise<boolean> {
+  let reason = "signing is not set up";
+  if (isSignatureConfigured()) {
+    try {
+      await sendSignatureFromStage(sb as never, stage.id);
+      return true;
+    } catch (e) {
+      console.error(`[${where}] signature send failed:`, e);
+      reason = (e as Error)?.message || "the send failed";
+    }
+  }
+  try {
+    await notifyAgreementNotSent({
+      stageId: stage.id,
+      address: stage.address || "A stage",
+      chosen,
+      reason: reason.slice(0, 160),
+    });
+  } catch (e) {
+    console.error(`[${where}] admin notice failed:`, e);
+  }
+  return false;
+}
 
 /**
  * The agent keeps the stage: they sign and pay. Consumes the token and
@@ -27,17 +71,17 @@ export async function keepForSelfAction(token: string): Promise<HandoffResult> {
     const sb = admin();
     const { data: stage } = await sb
       .from("stages")
-      .select("id, client:clients(email)")
+      .select(STAGE_COLUMNS)
       .eq("handoff_token", t)
       .maybeSingle();
-    if (!stage) {
-      return {
-        ok: false,
-        error: "This link has already been used or is no longer valid.",
-      };
-    }
-    const client = Array.isArray(stage.client) ? stage.client[0] : stage.client;
-    if (!(client as { email?: string | null } | null)?.email) {
+    if (!stage) return { ok: false, error: USED_MESSAGE };
+    // An agreement already out or signed is never replaced from here.
+    const refusal = handoffRefusal(stage);
+    if (refusal) return { ok: false, error: refusal };
+    const client = (Array.isArray(stage.client) ? stage.client[0] : stage.client) as
+      | { name?: string | null; email?: string | null }
+      | null;
+    if (!client?.email) {
       return {
         ok: false,
         error:
@@ -46,27 +90,33 @@ export async function keepForSelfAction(token: string): Promise<HandoffResult> {
     }
 
     // No homeowner override: the stage's client (the agent) stays the
-    // signer and payer. Stamp the decision + consume the token.
-    const { error: upErr } = await sb
+    // signer and payer. Stamp the decision + consume the token, only if
+    // the token is still this one and nothing was sent meanwhile: of two
+    // clicks at once, one gets the row and the other sends nothing.
+    const { data: claimed, error: upErr } = await sb
       .from("stages")
       .update({
         handoff_completed_at: new Date().toISOString(),
         handoff_token: null,
         handoff_token_consumed: t,
       })
-      .eq("id", stage.id);
+      .eq("id", stage.id)
+      .eq("handoff_token", t)
+      .is("signature_envelope_id", null)
+      .is("signature_completed_at", null)
+      .select("id");
     if (upErr) return { ok: false, error: upErr.message };
+    if (!claimed || claimed.length === 0) return { ok: false, error: USED_MESSAGE };
 
-    if (isSignatureConfigured()) {
-      try {
-        await sendSignatureFromStage(sb as never, stage.id);
-      } catch (e) {
-        console.error("[keepForSelfAction] signature send failed:", e);
-      }
-    }
+    const sent = await sendAfterChoice(
+      sb,
+      stage,
+      `themselves${client.name ? ` (${client.name})` : ""}`,
+      "keepForSelfAction",
+    );
 
     revalidatePath(`/handoff/${t}`);
-    return { ok: true };
+    return { ok: true, sent };
   } catch (e: any) {
     console.error("keepForSelfAction failed:", e);
     return { ok: false, error: e?.message || "Something went wrong." };
@@ -97,15 +147,13 @@ export async function submitHandoffAction(input: {
     const sb = admin();
     const { data: stage } = await sb
       .from("stages")
-      .select("id, client:clients(email)")
+      .select(STAGE_COLUMNS)
       .eq("handoff_token", token)
       .maybeSingle();
-    if (!stage) {
-      return {
-        ok: false,
-        error: "This link has already been used or is no longer valid.",
-      };
-    }
+    if (!stage) return { ok: false, error: USED_MESSAGE };
+    // An agreement already out or signed is never replaced from here.
+    const refusal = handoffRefusal(stage);
+    if (refusal) return { ok: false, error: refusal };
 
     // Don't let the agent hand off to themselves — that would just
     // re-send the same agreement to the same inbox.
@@ -119,7 +167,9 @@ export async function submitHandoffAction(input: {
       };
     }
 
-    const { error: upErr } = await sb
+    // Claimed only if the token is still this one and nothing was sent
+    // meanwhile, so a double submit cannot send twice.
+    const { data: claimed, error: upErr } = await sb
       .from("stages")
       .update({
         homeowner_name: name,
@@ -128,22 +178,26 @@ export async function submitHandoffAction(input: {
         handoff_token: null,
         handoff_token_consumed: token,
       })
-      .eq("id", stage.id);
+      .eq("id", stage.id)
+      .eq("handoff_token", token)
+      .is("signature_envelope_id", null)
+      .is("signature_completed_at", null)
+      .select("id");
     if (upErr) return { ok: false, error: upErr.message };
+    if (!claimed || claimed.length === 0) return { ok: false, error: USED_MESSAGE };
 
     // Send the agreement to the seller. Nothing went out before this
-    // choice. Best-effort: the decision is recorded either way, and
-    // staff can resend from the stage page if this fails.
-    if (isSignatureConfigured()) {
-      try {
-        await sendSignatureFromStage(sb as never, stage.id);
-      } catch (e) {
-        console.error("[submitHandoffAction] signature send failed:", e);
-      }
-    }
+    // choice. The decision is recorded either way; a failed send is
+    // handed to the admins.
+    const sent = await sendAfterChoice(
+      sb,
+      stage,
+      `the seller, ${name} <${email}>`,
+      "submitHandoffAction",
+    );
 
     revalidatePath(`/handoff/${token}`);
-    return { ok: true };
+    return { ok: true, sent };
   } catch (e: any) {
     console.error("submitHandoffAction failed:", e);
     return { ok: false, error: e?.message || "Something went wrong." };

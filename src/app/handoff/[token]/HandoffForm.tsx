@@ -19,6 +19,8 @@ export default function HandoffForm({ token }: { token: string }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<"self" | "seller" | null>(null);
+  // False when the choice was saved but the agreement did not go out.
+  const [sent, setSent] = useState(true);
   const [pending, startTransition] = useTransition();
 
   // The email's two buttons land here with #self / #seller so the
@@ -36,7 +38,10 @@ export default function HandoffForm({ token }: { token: string }) {
     }
     startTransition(async () => {
       const r = await keepForSelfAction(token);
-      if (r.ok) setDone("self");
+      if (r.ok) {
+        setSent(r.sent);
+        setDone("self");
+      }
       else {
         setError(r.error);
         setConfirming(false);
@@ -57,12 +62,28 @@ export default function HandoffForm({ token }: { token: string }) {
         sellerName: name,
         sellerEmail: email,
       });
-      if (r.ok) setDone("seller");
+      if (r.ok) {
+        setSent(r.sent);
+        setDone("seller");
+      }
       else {
         setError(r.error);
         setConfirming(false);
       }
     });
+  }
+
+  if (done && !sent) {
+    return (
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-4">
+        <p className="font-medium text-slate-900 dark:text-slate-100">
+          We have your choice.
+        </p>
+        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          Our team will send the agreement shortly.
+        </p>
+      </div>
+    );
   }
 
   if (done) {

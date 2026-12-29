@@ -62,7 +62,7 @@ export default async function HandoffPage({
   // Already handed off?
   const { data: consumed } = await sb
     .from("stages")
-    .select("address, homeowner_name")
+    .select("address, homeowner_name, signature_envelope_id, signature_completed_at")
     .eq("handoff_token_consumed", token)
     .maybeSingle();
 
@@ -76,7 +76,17 @@ export default async function HandoffPage({
             Already decided
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            {seller ? (
+            {consumed.signature_completed_at ? (
+              <>
+                The agreement for <strong>{consumed.address}</strong> has been
+                signed. Nothing further is needed from you.
+              </>
+            ) : !consumed.signature_envelope_id ? (
+              <>
+                We have your choice for <strong>{consumed.address}</strong>.
+                Our team will send the agreement shortly.
+              </>
+            ) : seller ? (
               <>
                 The staging at <strong>{consumed.address}</strong> was sent to{" "}
                 <strong>{seller}</strong>. They sign the agreement and receive

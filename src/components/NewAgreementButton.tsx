@@ -95,6 +95,11 @@ export default function NewAgreementButton({
           <Check size={12} /> {successText}
         </p>
       )}
+      {result?.ok && result.warning && (
+        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded p-2">
+          {result.warning}
+        </p>
+      )}
       {result && !result.ok && (
         <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">
           {result.error}

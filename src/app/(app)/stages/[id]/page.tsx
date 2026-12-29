@@ -59,6 +59,11 @@ import ContingencyBox from "@/components/ContingencyBox";
 import StageFees from "./_StageFees";
 import StageInvoices from "./_StageInvoices";
 import { stageRecipient } from "@/lib/stage-recipient";
+import {
+  isSignatureBounced,
+  isSignatureDone,
+  signatureBadge,
+} from "@/lib/signature-status";
 import { fetchAllRows } from "@/lib/fetch-all";
 import PropertyDetailsFields from "@/components/PropertyDetailsFields";
 import { after } from "next/server";
@@ -74,10 +79,10 @@ export default async function StageDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ edit?: string }>;
+  searchParams: Promise<{ edit?: string; choice?: string }>;
 }) {
   const { id } = await params;
-  const { edit } = await searchParams;
+  const { edit, choice } = await searchParams;
   const supabase = await createClient();
   const {
     data: { user },
@@ -640,7 +645,7 @@ export default async function StageDetailPage({
             <StageFees
               stageId={id}
               isAdmin={isAdmin}
-              clientEmail={stage.clients?.email ?? null}
+              clientEmail={stageRecipient(stage).email}
             />
           </Suspense>
           {(stage.square_footage || stage.bedrooms || stage.bathrooms) && (
@@ -737,6 +742,10 @@ export default async function StageDetailPage({
           sellerName={stage.homeowner_name ?? null}
           sellerEmail={stage.homeowner_email ?? null}
           completedAt={stage.handoff_completed_at ?? null}
+          agreementSent={
+            !!stage.signature_envelope_id || !!stage.signature_completed_at
+          }
+          choiceEmailFailed={choice === "unsent"}
         />
       )}
 
@@ -768,7 +777,7 @@ export default async function StageDetailPage({
                 !current ||
                 !sentTo ||
                 done ||
-                status.includes("bounce") ||
+                isSignatureBounced(status) ||
                 current.toLowerCase() === sentTo.trim().toLowerCase()
               ) {
                 return null;
@@ -793,31 +802,49 @@ export default async function StageDetailPage({
                 </div>
               );
             })()}
-            {(stage.signature_status ?? "")
-              .toLowerCase()
-              .includes("bounce") && (
-              <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2 space-y-2">
-                <p className="font-medium">This email bounced — undeliverable.</p>
-                <p>
-                  The address may be mistyped. Fix the email on the{" "}
-                  <Link
-                    href={`/clients/${stage.clients?.id}`}
-                    className="underline"
-                  >
-                    client&apos;s page
-                  </Link>
-                  , then resend to the corrected address. Plain &quot;Resend&quot;
-                  won&apos;t go through — it re-uses the bounced address.
-                </p>
-                <NewAgreementButton
-                  stageId={id}
-                  label="Resend to corrected email"
-                  confirmPrompt={`Send a fresh signature request to ${stage.clients?.email ?? "the client's current email"}?`}
-                  confirmCta="Yes, resend"
-                  successText="Sent to the corrected email."
-                />
-              </div>
-            )}
+            {isSignatureBounced(stage.signature_status) &&
+              (() => {
+                const signer = stageRecipient(stage);
+                const coSigners = stageCoSigners(stage);
+                const signerText = signer.email
+                  ? `${signer.name ? `${signer.name} ` : ""}<${signer.email}>`
+                  : "the signer";
+                return (
+                  <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2 space-y-2">
+                    <p className="font-medium">
+                      A signing email bounced: it was not delivered.
+                    </p>
+                    <p>
+                      An address may be mistyped. Check the{" "}
+                      {signer.isHomeowner ? "seller" : "client"}, {signerText}
+                      {coSigners.length > 0 ? ", and the co-signers below" : ""}.
+                      {signer.isHomeowner ? (
+                        <> Fix it with Change seller below</>
+                      ) : (
+                        <>
+                          {" "}Fix it on the{" "}
+                          <Link
+                            href={`/clients/${stage.clients?.id}`}
+                            className="underline"
+                          >
+                            client&apos;s page
+                          </Link>
+                        </>
+                      )}
+                      {coSigners.length > 0 ? " or in Co-signers" : ""}, then
+                      send the agreement again. Plain &quot;Resend&quot;
+                      won&apos;t go through: it re-uses the bounced address.
+                    </p>
+                    <NewAgreementButton
+                      stageId={id}
+                      label="Resend to corrected email"
+                      confirmPrompt={`Send a fresh signature request to ${signer.email ?? "the signer's current email"}${coSigners.length > 0 ? " and every co-signer" : ""}?`}
+                      confirmCta="Yes, resend"
+                      successText="Sent to the corrected email."
+                    />
+                  </div>
+                );
+              })()}
             {stage.signed_pdf_url && (
               <a
                 href={stage.signed_pdf_url}
@@ -937,7 +964,7 @@ export default async function StageDetailPage({
             stageExtensionFee={
               stage.extension_fee == null ? null : Number(stage.extension_fee)
             }
-            clientEmail={stage.clients?.email ?? null}
+            clientEmail={stageRecipient(stage).email}
           />
         </Suspense>
       )}
@@ -969,54 +996,19 @@ function Field({
   );
 }
 
-/** Some but not all signers done: "partial", or the raw event name an older
- *  webhook stored. */
-function isSignaturePartial(status: string | null | undefined): boolean {
-  const s = (status ?? "").toLowerCase();
-  return s === "partial" || s === "recipient.completed";
-}
-
-/** The whole agreement signed. */
-function isSignatureDone(status: string | null | undefined): boolean {
-  const s = (status ?? "").toLowerCase();
-  if (isSignaturePartial(s)) return false;
-  return s.includes("complete") || s.includes("signed");
-}
-
 function SignatureBadge({ status }: { status: string }) {
-  const s = status.toLowerCase();
-  if (isSignaturePartial(s)) {
-    return (
-      <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset bg-amber-50 text-amber-800 ring-amber-200">
-        Partly signed
-      </span>
-    );
-  }
-  const tone = s.includes("sign") || s.includes("complete")
-    ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
-    : s.includes("bounce") || s.includes("fail")
-    ? "bg-rose-50 text-rose-700 ring-rose-200"
-    : s.includes("view")
-    ? "bg-red-50 text-red-900 ring-red-200"
-    : s.includes("decline") || s.includes("cancel")
-    ? "bg-rose-50 text-rose-700 ring-rose-200"
-    : "bg-amber-50 text-amber-800 ring-amber-200";
-  const label = s.includes("sign") || s.includes("complete")
-    ? "Signed"
-    : s.includes("bounce")
-    ? "Email bounced"
-    : s.includes("fail")
-    ? "Delivery failed"
-    : s.includes("view")
-    ? "Viewed"
-    : s.includes("decline")
-    ? "Declined"
-    : s.includes("cancel")
-    ? "Cancelled"
-    : "Sent";
+  const { label, tone } = signatureBadge(status);
+  const toneClass =
+    tone === "signed"
+      ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+      : tone === "problem"
+      ? "bg-rose-50 text-rose-700 ring-rose-200"
+      : tone === "viewed"
+      ? "bg-red-50 text-red-900 ring-red-200"
+      : "bg-amber-50 text-amber-800 ring-amber-200";
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset ${tone}`}
+      className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset ${toneClass}`}
     >
       {label}
     </span>

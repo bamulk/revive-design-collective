@@ -14,7 +14,12 @@ import {
 } from "@/lib/signature";
 import { getContractTemplate } from "@/lib/contract-template";
 import { stageRecipient } from "@/lib/stage-recipient";
-import { sendSignatureFromStage } from "@/lib/signature-send-core";
+import {
+  sendSignatureFromStage,
+  type SendSignatureOptions,
+} from "@/lib/signature-send-core";
+import { storeSignedPdf } from "@/lib/signed-pdf-store";
+import { isSignatureProblem } from "@/lib/signature-status";
 import { generateInvoiceFor } from "@/lib/invoice-generate-core";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
 import { emailButton } from "@/lib/email-button";
@@ -203,7 +208,10 @@ function parsePricingFromForm(formData: FormData) {
  * Updates the stage row with tracking fields. Silently no-ops if either
  * integration isn't configured or the client has no email.
  */
-async function sendSignatureRequest(stageId: string) {
+async function sendSignatureRequest(
+  stageId: string,
+  opts: SendSignatureOptions = {},
+) {
   if (!isSignatureConfigured()) {
     throw new Error(
       "Signature provider isn't configured (SIGNATURE_API_KEY missing on the server)."
@@ -213,10 +221,41 @@ async function sendSignatureRequest(stageId: string) {
   // estimate-accept flow). The signature send needs an authenticated
   // supabase client here so the contracts-bucket RLS allows the upload.
   const supabase = await createClient();
-  await sendSignatureFromStage(supabase, stageId);
+  await sendSignatureFromStage(supabase, stageId, opts);
 }
 
-export type CreateStageFormState = { error: string } | { id: string } | null;
+/**
+ * Close the agent's signer-choice link (/handoff/<token>): staff sent or
+ * settled the agreement themselves, so an old link must not send another
+ * over it. The handoff actions refuse in that case too; this is so the
+ * link stops offering a choice at all. Logged, never thrown: the staff
+ * action has already done its work.
+ */
+async function closeHandoffLink(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  stageId: string,
+): Promise<void> {
+  const { data } = await supabase
+    .from("stages")
+    .select("handoff_token")
+    .eq("id", stageId)
+    .maybeSingle();
+  const token = data?.handoff_token as string | null | undefined;
+  if (!token) return;
+  const { error } = await supabase
+    .from("stages")
+    .update({ handoff_token: null, handoff_token_consumed: token })
+    .eq("id", stageId)
+    .eq("handoff_token", token);
+  if (error) {
+    console.error("[closeHandoffLink] could not close the choice link:", stageId, error.message);
+  }
+}
+
+export type CreateStageFormState =
+  | { error: string }
+  | { id: string; choiceEmailSent: boolean }
+  | null;
 
 /**
  * Form-friendly wrapper for <NewStageForm />: validation and insert
@@ -229,8 +268,9 @@ export async function createStageFormAction(
   formData: FormData,
 ): Promise<CreateStageFormState> {
   let id: string;
+  let choiceEmailSent: boolean;
   try {
-    id = await createStageCore(formData);
+    ({ id, choiceEmailSent } = await createStageCore(formData));
   } catch (e: unknown) {
     const msg = e instanceof Error && e.message ? e.message : "Couldn't create the stage.";
     console.error("[createStageFormAction]", msg);
@@ -239,17 +279,20 @@ export async function createStageFormAction(
   revalidatePath("/stages");
   // The form navigates itself once any queued videos are uploaded
   // (they need the new id and can't ride the form post).
-  return { id };
+  return { id, choiceEmailSent };
 }
 
 export async function createStageAction(formData: FormData) {
-  const id = await createStageCore(formData);
+  const { id, choiceEmailSent } = await createStageCore(formData);
   revalidatePath("/stages");
-  redirect(`/stages/${id}`);
+  redirect(`/stages/${id}${choiceEmailSent ? "" : "?choice=unsent"}`);
 }
 
-/** Creates the stage + photos + activity + signer-choice email; returns the new id. Throws on failure. */
-async function createStageCore(formData: FormData): Promise<string> {
+/** Creates the stage + photos + activity + signer-choice email; returns the
+ *  new id and whether the choice email went out. Throws on failure. */
+async function createStageCore(
+  formData: FormData,
+): Promise<{ id: string; choiceEmailSent: boolean }> {
   const supabase = await createClient();
   const pricing = parsePricingFromForm(formData);
 
@@ -371,14 +414,19 @@ async function createStageCore(formData: FormData): Promise<string> {
   // No signature goes out yet. The agent first picks who signs — either
   // themselves or their seller — via the emailed choice link. Whichever
   // they choose, that's who gets the agreement and the invoice.
-  // Best-effort; the email is resendable from the stage page.
+  // Best-effort; the email is resendable from the stage page, which says
+  // when it did not go out.
+  let choiceEmailSent = false;
   try {
-    await sendSignerChoiceEmail(data.id);
+    choiceEmailSent = await sendSignerChoiceEmail(data.id);
   } catch (e) {
     console.error("[createStageAction] sendSignerChoiceEmail failed:", e);
   }
+  if (!choiceEmailSent) {
+    console.warn("[createStageAction] the signer-choice email did not go out:", data.id);
+  }
 
-  return data.id as string;
+  return { id: data.id as string, choiceEmailSent };
 }
 
 /**
@@ -711,7 +759,9 @@ export async function resendHandoffEmailAction(
   }
 }
 
-export type SignatureSendResult = { ok: true } | { ok: false; error: string };
+export type SignatureSendResult =
+  | { ok: true; warning?: string }
+  | { ok: false; error: string };
 
 export async function resendSignatureForStageAction(
   id: string
@@ -788,6 +838,8 @@ export async function resendSignatureForStageAction(
         (signers.length < 2 || routing !== "parallel");
       if (needsParallelRegen) {
         await sendSignatureRequest(id);
+        // Staff sent it: the agent's choice link must not send another.
+        await closeHandoffLink(supabase, id);
         revalidatePath(`/stages/${id}`);
         return { ok: true };
       }
@@ -800,19 +852,20 @@ export async function resendSignatureForStageAction(
         (s) =>
           !!s.id && String(s.status || "").toLowerCase() !== "completed",
       );
+      const results = await Promise.allSettled(
+        pending.map((s) => resendRecipient(s.id!)),
+      );
       let resent = 0;
-      for (const s of pending) {
-        try {
-          await resendRecipient(s.id!);
-          resent += 1;
-        } catch (e) {
+      results.forEach((r, i) => {
+        if (r.status === "fulfilled") resent += 1;
+        else {
           console.warn(
             "[resendSignatureForStageAction recipient resend]",
-            s.id,
-            e,
+            pending[i].id,
+            r.reason,
           );
         }
-      }
+      });
       if (resent === 0) {
         throw new Error(
           "Couldn't resend to any signer (rate-limited or already completed).",
@@ -827,12 +880,16 @@ export async function resendSignatureForStageAction(
           signature_status: stage.signature_status || "sent",
         })
         .eq("id", id);
+      // Staff sent it: the agent's choice link must not send another.
+      await closeHandoffLink(supabase, id);
       revalidatePath(`/stages/${id}`);
       return { ok: true };
     }
 
     // First-time send: build the PDF, upload, create the envelope.
     await sendSignatureRequest(id);
+    // Staff sent it: the agent's choice link must not send another.
+    await closeHandoffLink(supabase, id);
     revalidatePath(`/stages/${id}`);
     return { ok: true };
   } catch (e: any) {
@@ -944,21 +1001,36 @@ export async function sendNewAgreementForStageAction(
     }
     const supabase = await createClient();
 
-    // Clear the invoice gate FIRST so the regenerated agreement's
-    // completion produces a fresh invoice at the new amount.
-    // sendSignatureRequest's own stage update (below) doesn't touch
-    // these columns, so they stay null until the next completion.
-    await supabase
-      .from("stages")
-      .update({ invoice_pdf_url: null, invoice_sent_at: null })
-      .eq("id", id);
-
     // Rebuild PDF from current stage data + create a new envelope.
     // sendSignatureFromStage resets signature_completed_at /
     // signed_pdf_url / status and overwrites signature_envelope_id.
-    await sendSignatureRequest(id);
+    // The one place a signed agreement may be replaced.
+    await sendSignatureRequest(id, { replaceSigned: true });
+
+    // Only now that the new agreement is out: clear the invoice gate so
+    // its completion produces a fresh invoice at the new amount, and
+    // restart the reminders that belonged to the old invoice. A failed
+    // send above leaves the old invoice exactly as it was.
+    const { error: clearErr } = await supabase
+      .from("stages")
+      .update({
+        invoice_pdf_url: null,
+        invoice_sent_at: null,
+        invoice_reminder_count: 0,
+        invoice_reminder_last_at: null,
+      })
+      .eq("id", id);
+    // Staff sent it: the agent's choice link must not send another.
+    await closeHandoffLink(supabase, id);
 
     revalidatePath(`/stages/${id}`);
+    if (clearErr) {
+      console.error("sendNewAgreementForStageAction: invoice reset failed:", clearErr);
+      return {
+        ok: true,
+        warning: `The new agreement was sent, but the earlier invoice could not be cleared (${clearErr.message}). Once it is signed, generate and send a fresh invoice from the Invoice card.`,
+      };
+    }
     return { ok: true };
   } catch (e: any) {
     console.error("sendNewAgreementForStageAction failed:", e);
@@ -994,7 +1066,7 @@ export async function syncSignatureStatusAction(
     const supabase = await createClient();
     const { data: stage } = await supabase
       .from("stages")
-      .select("id, signature_envelope_id, signature_completed_at")
+      .select("id, signature_envelope_id, signature_completed_at, signature_status")
       .eq("id", stageId)
       .single();
     if (!stage?.signature_envelope_id) {
@@ -1044,7 +1116,11 @@ export async function syncSignatureStatusAction(
         ? "signed"
         : someRecipientsComplete
           ? "partial"
-          : rawStatus || "unknown",
+          : // An envelope still "in_progress" says nothing about a signer
+            // who declined or an email that bounced: keep that on show.
+            isSignatureProblem(stage.signature_status) && !isSignatureProblem(rawStatus)
+            ? stage.signature_status
+            : rawStatus || "unknown",
     };
 
     if (isCompleted) {
@@ -1056,17 +1132,13 @@ export async function syncSignatureStatusAction(
       try {
         const bytes = await downloadSignedPdf(stage.signature_envelope_id);
         if (bytes) {
-          const path = `signed/${stage.signature_envelope_id}.pdf`;
-          await supabase.storage
-            .from("contracts")
-            .upload(path, bytes, {
-              contentType: "application/pdf",
-              upsert: true,
-            });
-          const { data: urlData } = supabase.storage
-            .from("contracts")
-            .getPublicUrl(path);
-          update.signed_pdf_url = urlData.publicUrl;
+          // Linked only when the upload worked.
+          const url = await storeSignedPdf(
+            `signed/${stage.signature_envelope_id}.pdf`,
+            bytes,
+            { upsert: true },
+          );
+          if (url) update.signed_pdf_url = url;
         }
       } catch (e) {
         console.warn("Signed PDF cache during sync failed:", e);
@@ -1153,15 +1225,13 @@ export async function markSignatureSignedAction(
       try {
         const bytes = await downloadSignedPdf(stage.signature_envelope_id);
         if (bytes) {
-          const path = `signed/${stage.signature_envelope_id}.pdf`;
-          await supabase.storage.from("contracts").upload(path, bytes, {
-            contentType: "application/pdf",
-            upsert: true,
-          });
-          const { data: urlData } = supabase.storage
-            .from("contracts")
-            .getPublicUrl(path);
-          update.signed_pdf_url = urlData.publicUrl;
+          // Linked only when the upload worked.
+          const url = await storeSignedPdf(
+            `signed/${stage.signature_envelope_id}.pdf`,
+            bytes,
+            { upsert: true },
+          );
+          if (url) update.signed_pdf_url = url;
         }
       } catch (e) {
         console.warn("manual mark: signed PDF download failed:", e);
@@ -1173,6 +1243,8 @@ export async function markSignatureSignedAction(
       .update(update)
       .eq("id", stageId);
     if (error) throw new Error(error.message);
+    // Signed: the agent's choice link must not send a new agreement.
+    await closeHandoffLink(supabase, stageId);
 
     // Auto-fire the invoice if it hasn't been generated yet.
     try {
@@ -1234,28 +1306,26 @@ export async function attachSignedPdfAction(
       throw new Error("Expected a PDF (got " + ct + ")");
     }
 
-    const path = `signed/${stageId}-${Date.now()}.pdf`;
-    const { error: upErr } = await supabase.storage
-      .from("contracts")
-      .upload(path, file, { contentType: "application/pdf", upsert: false });
-    if (upErr) throw new Error(upErr.message);
-
-    const { data: urlData } = supabase.storage
-      .from("contracts")
-      .getPublicUrl(path);
+    // signed/ is written by the server only (service role).
+    const url = await storeSignedPdf(`signed/${stageId}-${Date.now()}.pdf`, file, {
+      upsert: false,
+    });
+    if (!url) throw new Error("The PDF could not be saved. Try again.");
 
     const { error } = await supabase
       .from("stages")
       .update({
-        signed_pdf_url: urlData.publicUrl,
+        signed_pdf_url: url,
         signature_status: "signed",
         signature_completed_at: new Date().toISOString(),
       })
       .eq("id", stageId);
     if (error) throw new Error(error.message);
+    // Signed: the agent's choice link must not send a new agreement.
+    await closeHandoffLink(supabase, stageId);
 
     revalidatePath(`/stages/${stageId}`);
-    return { ok: true, url: urlData.publicUrl };
+    return { ok: true, url };
   } catch (e: any) {
     console.error("attachSignedPdfAction failed:", e);
     return { ok: false, error: e?.message || "Upload failed" };
@@ -1527,7 +1597,7 @@ export async function recordStagePaymentAction(
 }
 
 export type UpdateCoSignersResult =
-  | { ok: true; resentSignature: boolean }
+  | { ok: true; resentSignature: boolean; resendError?: string }
   | { ok: false; error: string };
 
 /**
@@ -1577,6 +1647,7 @@ export async function updateStageCoSignersAction(
     // kick off a fresh envelope so every signer gets a signing link (and
     // the contract shows every name).
     let resentSignature = false;
+    let resendError: string | undefined;
     const before = JSON.stringify(stageCoSigners(prev));
     const changed = before !== JSON.stringify(signers);
     if (prev.signature_envelope_id && changed) {
@@ -1585,11 +1656,12 @@ export async function updateStageCoSignersAction(
         resentSignature = true;
       } catch (e) {
         console.error("[updateStageCoSignersAction signature resend]", e);
+        resendError = (e as Error)?.message || "unknown error";
       }
     }
 
     revalidatePath(`/stages/${stageId}`);
-    return { ok: true, resentSignature };
+    return { ok: true, resentSignature, ...(resendError ? { resendError } : {}) };
   } catch (e: any) {
     console.error("updateStageCoSignersAction:", e);
     return { ok: false, error: e?.message || "Save failed" };
@@ -2037,7 +2109,7 @@ export async function updateStageClientAction(
     supabase.from("clients").select("id, name").eq("id", clientId).maybeSingle(),
     supabase
       .from("stages")
-      .select("client_id, address, clients(name)")
+      .select("client_id, address, handoff_token, clients(name)")
       .eq("id", stageId)
       .maybeSingle(),
   ]);
@@ -2047,7 +2119,14 @@ export async function updateStageClientAction(
 
   const { error } = await supabase
     .from("stages")
-    .update({ client_id: clientId })
+    .update({
+      client_id: clientId,
+      // The old agent's choice link must stop working. A fresh one is
+      // minted for the new client; staff send it with Resend choice email.
+      ...(stage.handoff_token
+        ? { handoff_token: randomBytes(24).toString("base64url") }
+        : {}),
+    })
     .eq("id", stageId);
   if (error) return { ok: false, error: error.message };
 

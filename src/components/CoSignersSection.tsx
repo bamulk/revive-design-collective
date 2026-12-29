@@ -61,6 +61,13 @@ export default function CoSignersSection({
       setSaved(next);
       reset(next);
       setEditing(false);
+      if (res.resendError) {
+        // Saved, but the earlier agreement is still the one out.
+        setError(
+          `Co-signers saved, but the new agreement didn't send (${res.resendError}). The earlier agreement is still the live one. Use "Send updated agreement" to retry.`,
+        );
+        return;
+      }
       setToast(
         res.resentSignature
           ? "Saved — a fresh agreement went to every signer."

@@ -17,6 +17,8 @@ export default function HandoffSection({
   sellerName,
   sellerEmail,
   completedAt,
+  agreementSent = false,
+  choiceEmailFailed = false,
 }: {
   stageId: string;
   agentName: string | null;
@@ -27,6 +29,10 @@ export default function HandoffSection({
   sellerName: string | null;
   sellerEmail: string | null;
   completedAt: string | null;
+  /** An agreement is out (or signed) for this stage. */
+  agreementSent?: boolean;
+  /** The stage was just created and the choice email to the agent did not go out. */
+  choiceEmailFailed?: boolean;
 }) {
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState<string | null>(null);
@@ -34,6 +40,14 @@ export default function HandoffSection({
 
   const decided = !!completedAt;
   const handedOff = !!(sellerEmail && completedAt);
+
+  // The choice was made, but the agreement it should have sent is not out
+  // (the send failed, or signing is not set up). Admins were notified.
+  const notSentNote = decided && !agreementSent && (
+    <p className="text-xs font-medium text-rose-700 dark:text-rose-300">
+      The agreement has not been sent. Send it from the Signature card below.
+    </p>
+  );
 
   function resend() {
     setMsg(null);
@@ -77,6 +91,7 @@ export default function HandoffSection({
           <p className="text-xs text-slate-500 dark:text-slate-400">
             They kept it — the agreement and invoice go to this address.
           </p>
+          {notSentNote}
         </div>
       ) : handedOff ? (
         <div className="text-sm text-slate-700 dark:text-slate-300 space-y-1">
@@ -92,7 +107,13 @@ export default function HandoffSection({
           <p className="text-xs text-slate-500 dark:text-slate-400">
             The agreement and invoice go to the seller.
           </p>
+          {notSentNote}
         </div>
+      ) : agreementSent ? (
+        <p className="text-sm text-slate-700 dark:text-slate-300">
+          The agreement went out from here before {agentName ?? "the agent"}{" "}
+          chose who signs, so their choice link is closed.
+        </p>
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-slate-700 dark:text-slate-300">
@@ -103,6 +124,13 @@ export default function HandoffSection({
             to choose who signs — them or their seller.{" "}
             <strong>No agreement has been sent yet.</strong>
           </p>
+          {choiceEmailFailed && (
+            <p className="text-xs font-medium text-rose-700 dark:text-rose-300">
+              The choice email to the agent did not go out
+              {agentEmail ? "" : " (no email on file)"}. Resend it, or copy
+              the link and send it yourself.
+            </p>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
