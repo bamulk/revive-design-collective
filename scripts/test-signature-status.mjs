@@ -52,6 +52,8 @@ check("a rejection replaces viewed", next("recipient.viewed", "recipient.rejecte
 check("a rejection replaces partial", next("partial", "recipient.rejected"), "recipient.rejected");
 check("a rejection replaces a bounce", next("recipient.hard_bounced", "recipient.rejected"), "recipient.rejected");
 check("one signer completing replaces a bounce (a completion)", next("recipient.hard_bounced", "recipient.completed"), "partial");
+check("a partner signing after another declined keeps Declined", next("recipient.rejected", "recipient.completed"), null);
+check("a partner signing after a decline (older word) keeps it", next("declined", "recipient.completed"), null);
 check("an event that reads as signed changes nothing", next("sent", "recipient.signed"), null);
 check("no event name at all", next(null, ""), "updated");
 

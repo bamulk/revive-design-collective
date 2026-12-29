@@ -69,7 +69,8 @@ export function signatureBadge(status: string | null | undefined): {
  * The status a webhook event that does NOT sign the agreement leaves on
  * a stage that is not signed yet. null means "leave it as it is".
  *
- *  - one signer finishing (recipient.completed) is "partial";
+ *  - one signer finishing (recipient.completed) is "partial", unless a
+ *    signer already declined: "Declined" stays so staff still see it;
  *  - a problem (rejected, bounced, failed, cancelled) is always written;
  *  - a routine event (sent, viewed, accessed, delivered, ...) never
  *    replaces a problem or "partial": staff must still see that someone
@@ -89,7 +90,7 @@ export function nextUnsignedStatus(
   const recipientDone = signals.some(
     (s) => norm(s).startsWith("recipient.") && norm(s).endsWith(".completed"),
   );
-  if (recipientDone) return "partial";
+  if (recipientDone) return isSignatureDeclined(current) ? null : "partial";
   if (isSignatureProblem(e)) return e;
   if (isSignatureProblem(current) || isSignaturePartial(current)) return null;
   if (/sign|complete/.test(e)) return null;
