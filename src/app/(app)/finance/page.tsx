@@ -18,7 +18,9 @@ import { fetchAllRows } from "@/lib/fetch-all";
 import { fetchIncome } from "@/lib/finance-income-fetch";
 import {
   incomeBetween,
+  incomeByMonth,
   incomeInYear,
+  incomeSplit,
   ledgerTotals,
   stageBalance,
   sumIncome,
@@ -377,16 +379,17 @@ export default async function FinancePage() {
       monthsWithIncomeNoExpenses: 0,
     });
   }
-  for (const r of incomeRows) {
-    const y = Number(r.date.slice(0, 4));
+  for (const y of new Set(incomeRows.map((r) => Number(r.date.slice(0, 4))))) {
     if (y < 2020) continue;
+    const split = incomeSplit(incomeInYear(incomeRows, y));
     const s = ensureYear(y);
-    if (r.kind === "stage") s.stagingIncome += r.amount;
-    else if (r.kind === "extension") s.extensionIncome += r.amount;
-    else s.otherIncome += r.amount;
-    s.paymentCount += 1;
-    const ym = r.date.slice(0, 7);
-    incomeByYearMonth.set(ym, (incomeByYearMonth.get(ym) ?? 0) + r.amount);
+    s.stagingIncome = split.staging;
+    s.extensionIncome = split.extension;
+    s.otherIncome = split.other;
+    s.paymentCount += split.count;
+  }
+  for (const [ym, total] of incomeByMonth(incomeRows)) {
+    incomeByYearMonth.set(ym, total);
   }
   for (const r of expenses ?? []) {
     const y = Number(r.date.slice(0, 4));

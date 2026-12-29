@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { fetchAllRows } from "@/lib/fetch-all";
 import { fetchIncome } from "@/lib/finance-income-fetch";
-import { incomeInYear } from "@/lib/finance-income";
+import { incomeSplitByMonth } from "@/lib/finance-income";
 import { pacificYMD } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
         .range(from, to),
     ),
   ]);
-  const income = incomeInYear(allIncome, year);
+  const incomeByMonth = incomeSplitByMonth(allIncome, year);
 
   // Discover the full set of categories present so the report covers
   // them all (avoids missing rows when a new category gets added).
@@ -103,13 +103,11 @@ export async function GET(req: NextRequest) {
   }));
 
   // Each income row's date is already the day received (YYYY-MM-DD).
-  for (const r of income) {
-    const m = Number(r.date.slice(5, 7)) - 1;
-    if (m < 0 || m > 11) continue;
-    if (r.kind === "stage") months[m].income += r.amount;
-    else if (r.kind === "extension") months[m].extIncome += r.amount;
-    else months[m].otherIncome += r.amount;
-  }
+  incomeByMonth.forEach((split, m) => {
+    months[m].income = split.staging;
+    months[m].extIncome = split.extension;
+    months[m].otherIncome = split.other;
+  });
   for (const e of expenses ?? []) {
     const m = Number(e.date.slice(5, 7)) - 1;
     if (m < 0 || m > 11) continue;

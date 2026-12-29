@@ -256,6 +256,45 @@ export function sumIncome(rows: IncomeRow[]): number {
   return Math.round(rows.reduce((s, r) => s + r.amount * 100, 0)) / 100;
 }
 
+/** The three income columns of the P&L and the tax package. */
+export type IncomeSplit = {
+  /** Stage payments + stages marked paid with no payment record. */
+  staging: number;
+  extension: number;
+  /** Paid arrival fees + standalone-invoice payments. */
+  other: number;
+  total: number;
+  count: number;
+};
+
+export function incomeSplit(rows: IncomeRow[]): IncomeSplit {
+  let staging = 0;
+  let extension = 0;
+  let other = 0;
+  for (const r of rows) {
+    const c = Math.round(r.amount * 100);
+    if (r.kind === "stage") staging += c;
+    else if (r.kind === "extension") extension += c;
+    else other += c;
+  }
+  return {
+    staging: staging / 100,
+    extension: extension / 100,
+    other: other / 100,
+    total: (staging + extension + other) / 100,
+    count: rows.length,
+  };
+}
+
+/** One IncomeSplit per month (index 0 = January) of `year`. */
+export function incomeSplitByMonth(rows: IncomeRow[], year: number): IncomeSplit[] {
+  const inYear = incomeInYear(rows, year);
+  return Array.from({ length: 12 }, (_, i) => {
+    const mm = String(i + 1).padStart(2, "0");
+    return incomeSplit(inYear.filter((r) => r.date.slice(5, 7) === mm));
+  });
+}
+
 /** Totals per YYYY-MM. */
 export function incomeByMonth(rows: IncomeRow[]): Map<string, number> {
   const cents = new Map<string, number>();
