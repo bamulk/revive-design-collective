@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { readNavStack } from "./NavHistoryTracker";
 
 /** Only ever send Back to a real app page — never auth/login/portal. */
@@ -20,7 +19,8 @@ const APP_PATH = /^\/(?!login|auth\b|auth\/|portal|set-password)/;
  *
  * The target is resolved client-side after mount (sessionStorage), so
  * the server-rendered href is the fallback and swaps once hydrated.
- * It's also PREFETCHED so the tap renders from the Router Cache.
+ * It's also PREFETCHED (the Link's own prefetch, which follows the
+ * target when it changes) so the tap renders from the Router Cache.
  */
 export default function BackLink({
   fallback,
@@ -31,7 +31,6 @@ export default function BackLink({
   children: React.ReactNode;
   className?: string;
 }) {
-  const router = useRouter();
   const [target, setTarget] = useState(fallback);
 
   useEffect(() => {
@@ -48,10 +47,6 @@ export default function BackLink({
     }
     setTarget(prev && APP_PATH.test(prev) ? prev : fallback);
   }, [fallback]);
-
-  useEffect(() => {
-    router.prefetch(target);
-  }, [router, target]);
 
   return (
     <Link href={target} prefetch className={className}>
