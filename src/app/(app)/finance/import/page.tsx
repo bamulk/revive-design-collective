@@ -16,7 +16,7 @@ export default async function BoaImportPage() {
       />
       <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 rounded-xl p-4 text-sm text-blue-900 dark:text-blue-300 space-y-2">
         <p className="font-medium">How to get the data from BoA</p>
-        <ol className="list-decimal list-inside space-y-1 text-blue-900/90">
+        <ol className="list-decimal list-inside space-y-1 text-blue-900/90 dark:text-blue-300/90">
           <li>Sign in to bankofamerica.com</li>
           <li>
             Open your account → <em>Activity</em> tab

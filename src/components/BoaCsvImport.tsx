@@ -109,14 +109,14 @@ export default function BoaCsvImport() {
             </div>
           )}
           {result.unparseableSkipped > 0 && (
-            <div className="text-emerald-700/80 text-xs">
+            <div className="text-emerald-700/80 dark:text-emerald-300/80 text-xs">
               {result.unparseableSkipped} row
               {result.unparseableSkipped === 1 ? "" : "s"} couldn&apos;t be
               parsed (likely BoA summary lines).
             </div>
           )}
           {result.inserted > 0 && (
-            <div className="text-xs text-emerald-700/80">
+            <div className="text-xs text-emerald-700/80 dark:text-emerald-300/80">
               Bouncing you back to the dashboard…
             </div>
           )}

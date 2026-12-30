@@ -134,7 +134,7 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-display);
   letter-spacing: 0.01em;
   font-variant-numeric: lining-nums;
-  font-size-adjust: 0.45;
+  font-size-adjust: 0.42;
 }
 
 /* Small uppercase labels set as headings read better in the sans. */
@@ -149,6 +149,8 @@ table {
 }
 
 html {
+  /* native checkboxes, radios and scrollbars follow the system mode */
+  color-scheme: light dark;
   accent-color: var(--brand);
   caret-color: var(--brand);
   scrollbar-color: var(--color-slate-300) transparent;
