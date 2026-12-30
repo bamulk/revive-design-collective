@@ -128,7 +128,7 @@ export default function StageClientControl({
         generated keep the old one until regenerated.
       </span>
       {error && (
-        <span className="block w-full text-xs text-rose-700">{error}</span>
+        <span className="block w-full text-xs text-rose-700 dark:text-rose-300">{error}</span>
       )}
     </span>
   );

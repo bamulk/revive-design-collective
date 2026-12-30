@@ -70,7 +70,7 @@ export default function BoaCsvImport() {
         result.duplicates === 0 &&
         result.creditsSkipped === 0 &&
         result.unparseableSkipped > 0 && (
-          <div className="text-sm bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-3 space-y-1">
+          <div className="text-sm bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-300 rounded-lg p-3 space-y-1">
             <div className="font-medium">
               Nothing imported — none of the {result.unparseableSkipped} pasted
               row{result.unparseableSkipped === 1 ? "" : "s"} could be read.
@@ -90,7 +90,7 @@ export default function BoaCsvImport() {
           result.creditsSkipped === 0 &&
           result.unparseableSkipped > 0
         ) && (
-        <div className="text-sm bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg p-3 space-y-1">
+        <div className="text-sm bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 text-emerald-800 dark:text-emerald-300 rounded-lg p-3 space-y-1">
           <div className="inline-flex items-center gap-1.5 font-medium">
             <Check size={14} /> Imported {result.inserted} expense
             {result.inserted === 1 ? "" : "s"}.
@@ -123,7 +123,7 @@ export default function BoaCsvImport() {
         </div>
       )}
       {result && !result.ok && (
-        <p className="text-sm bg-rose-50 border border-rose-200 text-rose-700 rounded-lg p-3">
+        <p className="text-sm bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 rounded-lg p-3">
           {result.error}
         </p>
       )}

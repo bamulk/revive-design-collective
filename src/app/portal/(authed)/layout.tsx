@@ -71,7 +71,7 @@ export default async function PortalLayout({
           </Link>
           <SignOutButton
             redirectTo="/portal/login"
-            className="inline-flex items-center gap-1.5 text-sm text-slate-700 dark:text-slate-300 hover:text-rose-700"
+            className="inline-flex items-center gap-1.5 text-sm text-slate-700 dark:text-slate-300 hover:text-rose-700 dark:hover:text-rose-300"
           >
             <LogOut size={14} /> Sign out
           </SignOutButton>

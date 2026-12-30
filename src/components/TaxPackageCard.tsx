@@ -174,7 +174,7 @@ export default function TaxPackageCard({
             // firing — it exempts download links, and a CSV response
             // never changes the pathname so the overlay would hang.
             download
-            className="group flex items-start gap-2.5 rounded-lg border border-slate-200 dark:border-slate-700 p-3 hover:border-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"
+            className="group flex items-start gap-2.5 rounded-lg border border-slate-200 dark:border-slate-700 p-3 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition"
           >
             <span className="mt-0.5 inline-flex items-center justify-center w-7 h-7 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 group-hover:text-slate-900 dark:group-hover:text-slate-100 shrink-0">
               <FileText size={14} />

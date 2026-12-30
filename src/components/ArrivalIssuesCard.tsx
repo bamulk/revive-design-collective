@@ -169,7 +169,7 @@ export default function ArrivalIssuesCard({
             fee invoice is waiting for approval.
           </p>
         )}
-        {error && <p className="text-xs text-rose-700">{error}</p>}
+        {error && <p className="text-xs text-rose-700 dark:text-rose-300">{error}</p>}
       </div>
 
       {/* Existing reports */}
@@ -344,7 +344,7 @@ function FeeRowItem({
             Mark unpaid
           </button>
         )}
-        {err && <span className="text-xs text-rose-700">{err}</span>}
+        {err && <span className="text-xs text-rose-700 dark:text-rose-300">{err}</span>}
       </div>
     </li>
   );

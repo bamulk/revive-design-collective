@@ -32,17 +32,17 @@ const STATUS_LABELS: Record<string, string> = {
 // Filter chips — one per activity kind. Order controls chip order.
 const KIND_META: { kind: string; label: string; icon: LucideIcon; color: string }[] =
   [
-    { kind: "stage_status_change", label: "Status", icon: ArrowRight, color: "text-blue-700" },
-    { kind: "photo_added", label: "Photos", icon: Camera, color: "text-amber-700" },
-    { kind: "payment_recorded", label: "Payments", icon: CircleDollarSign, color: "text-emerald-700" },
-    { kind: "stage_created", label: "Created", icon: PlusCircle, color: "text-emerald-700" },
-    { kind: "stage_deleted", label: "Deleted", icon: Trash2, color: "text-rose-700" },
+    { kind: "stage_status_change", label: "Status", icon: ArrowRight, color: "text-blue-700 dark:text-blue-300" },
+    { kind: "photo_added", label: "Photos", icon: Camera, color: "text-amber-700 dark:text-amber-300" },
+    { kind: "payment_recorded", label: "Payments", icon: CircleDollarSign, color: "text-emerald-700 dark:text-emerald-300" },
+    { kind: "stage_created", label: "Created", icon: PlusCircle, color: "text-emerald-700 dark:text-emerald-300" },
+    { kind: "stage_deleted", label: "Deleted", icon: Trash2, color: "text-rose-700 dark:text-rose-300" },
     // NOTE: every logged ActivityKind MUST be listed here — the filter
     // starts from this list, so an unlisted kind never renders at all
     // (even in the per-stage box, which hides the chips but still
     // filters by it).
-    { kind: "stage_client_change", label: "Client", icon: UserRound, color: "text-sky-700" },
-    { kind: "arrival_issue", label: "Arrival issues", icon: Receipt, color: "text-amber-700" },
+    { kind: "stage_client_change", label: "Client", icon: UserRound, color: "text-sky-700 dark:text-sky-300" },
+    { kind: "arrival_issue", label: "Arrival issues", icon: Receipt, color: "text-amber-700 dark:text-amber-300" },
   ];
 const ALL_KINDS = KIND_META.map((k) => k.kind);
 
@@ -98,7 +98,7 @@ function renderEvent(item: ActivityItem): {
       const from = STATUS_LABELS[String(details.from ?? "")] ?? details.from;
       const to = STATUS_LABELS[String(details.to ?? "")] ?? details.to;
       return {
-        icon: <ArrowRight size={14} className="text-blue-700" />,
+        icon: <ArrowRight size={14} className="text-blue-700 dark:text-blue-300" />,
         text: (
           <>
             <strong>{actor}</strong> moved <em>{addr}</em> from{" "}
@@ -109,7 +109,7 @@ function renderEvent(item: ActivityItem): {
     }
     case "stage_created":
       return {
-        icon: <PlusCircle size={14} className="text-emerald-700" />,
+        icon: <PlusCircle size={14} className="text-emerald-700 dark:text-emerald-300" />,
         text: (
           <>
             <strong>{actor}</strong> created <em>{addr}</em>
@@ -119,7 +119,7 @@ function renderEvent(item: ActivityItem): {
       };
     case "stage_deleted":
       return {
-        icon: <Trash2 size={14} className="text-rose-700" />,
+        icon: <Trash2 size={14} className="text-rose-700 dark:text-rose-300" />,
         text: (
           <>
             <strong>{actor}</strong> deleted <em>{addr}</em>
@@ -130,7 +130,7 @@ function renderEvent(item: ActivityItem): {
       const photos = item.photoCount ?? 0;
       const videos = item.videoCount ?? 0;
       return {
-        icon: <Camera size={14} className="text-amber-700" />,
+        icon: <Camera size={14} className="text-amber-700 dark:text-amber-300" />,
         text: (
           <>
             <strong>{actor}</strong> added {mediaLabel(photos, videos)} to{" "}
@@ -141,7 +141,7 @@ function renderEvent(item: ActivityItem): {
     }
     case "stage_client_change":
       return {
-        icon: <UserRound size={14} className="text-sky-700" />,
+        icon: <UserRound size={14} className="text-sky-700 dark:text-sky-300" />,
         text: (
           <>
             <strong>{actor}</strong> changed the client on <em>{addr}</em>
@@ -158,7 +158,7 @@ function renderEvent(item: ActivityItem): {
       const amt = Number(details.amount ?? 0);
       const method = details.method ? ` via ${details.method}` : "";
       return {
-        icon: <CircleDollarSign size={14} className="text-emerald-700" />,
+        icon: <CircleDollarSign size={14} className="text-emerald-700 dark:text-emerald-300" />,
         text: (
           <>
             <strong>{actor}</strong> recorded a {fmtMoney(amt)} payment
@@ -184,7 +184,7 @@ function renderEvent(item: ActivityItem): {
         .join(", ");
       const amount = Number(details.amount ?? 0);
       return {
-        icon: <Receipt size={14} className="text-amber-700" />,
+        icon: <Receipt size={14} className="text-amber-700 dark:text-amber-300" />,
         text: (
           <>
             <strong>{actor}</strong> reported an arrival issue on{" "}
@@ -197,7 +197,7 @@ function renderEvent(item: ActivityItem): {
     }
     default:
       return {
-        icon: <CheckCircle2 size={14} className="text-slate-500" />,
+        icon: <CheckCircle2 size={14} className="text-slate-500 dark:text-slate-400" />,
         text: (
           <>
             <strong>{actor}</strong> · {item.kind}

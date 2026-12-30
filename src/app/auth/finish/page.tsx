@@ -153,7 +153,7 @@ function CallbackShell({
         />
         {error ? (
           <>
-            <div className="text-sm text-rose-700 bg-rose-50 rounded-lg px-3 py-2">
+            <div className="text-sm text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 rounded-lg px-3 py-2">
               {error}
             </div>
             <a

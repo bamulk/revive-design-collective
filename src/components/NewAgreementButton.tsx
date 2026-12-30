@@ -91,17 +91,17 @@ export default function NewAgreementButton({
       )}
 
       {result?.ok && (
-        <p className="inline-flex items-center gap-1.5 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded p-2">
+        <p className="inline-flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded p-2">
           <Check size={12} /> {successText}
         </p>
       )}
       {result?.ok && result.warning && (
-        <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded p-2">
+        <p className="text-xs text-amber-900 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded p-2">
           {result.warning}
         </p>
       )}
       {result && !result.ok && (
-        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">
+        <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded p-2">
           {result.error}
         </p>
       )}

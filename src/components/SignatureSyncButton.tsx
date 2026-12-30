@@ -78,7 +78,7 @@ export default function SignatureSyncButton({
             type="button"
             onClick={onMark}
             disabled={pending}
-            className="inline-flex items-center gap-1.5 text-sm border border-emerald-200 text-emerald-700 rounded-lg px-3 py-2 hover:bg-emerald-50 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 text-sm border border-emerald-200 dark:border-emerald-900/60 text-emerald-700 dark:text-emerald-300 rounded-lg px-3 py-2 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 disabled:opacity-60"
           >
             {busy === "mark" ? (
               <>
@@ -94,7 +94,7 @@ export default function SignatureSyncButton({
       </div>
 
       {result?.ok && (
-        <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded p-2 space-y-1">
+        <div className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded p-2 space-y-1">
           <div>
             Status: <strong>{result.status}</strong>
             {result.envelopeStatus &&
@@ -116,7 +116,7 @@ export default function SignatureSyncButton({
       )}
 
       {result && !result.ok && (
-        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">
+        <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded p-2">
           {result.error}
         </p>
       )}

@@ -130,7 +130,7 @@ export default function HandoffForm({ token }: { token: string }) {
           className="w-full text-left"
         >
           <div className="flex items-start gap-3">
-            <PenLine size={18} className="mt-0.5 text-slate-500 shrink-0" />
+            <PenLine size={18} className="mt-0.5 text-slate-500 dark:text-slate-400 shrink-0" />
             <div>
               <div className="font-medium text-slate-900 dark:text-slate-100">
                 I&rsquo;ll sign it myself
@@ -185,7 +185,7 @@ export default function HandoffForm({ token }: { token: string }) {
           className="w-full text-left"
         >
           <div className="flex items-start gap-3">
-            <Send size={18} className="mt-0.5 text-slate-500 shrink-0" />
+            <Send size={18} className="mt-0.5 text-slate-500 dark:text-slate-400 shrink-0" />
             <div>
               <div className="font-medium text-slate-900 dark:text-slate-100">
                 Send it to my seller

@@ -68,7 +68,7 @@ export default function CalendarEventsAdmin({
     <section className="bg-white dark:bg-slate-900 border rounded-xl p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <CalendarPlus size={15} className="text-slate-500" />
+          <CalendarPlus size={15} className="text-slate-500 dark:text-slate-400" />
           <h2 className="font-medium text-sm">Calendar entries</h2>
           <span className="text-xs text-slate-500 dark:text-slate-400">
             Holidays, warehouse days, time off
@@ -155,7 +155,7 @@ export default function CalendarEventsAdmin({
                   onClick={() => remove(e.id)}
                   disabled={pending}
                   aria-label={`Remove ${e.title}`}
-                  className="ml-auto shrink-0 text-slate-400 hover:text-rose-600 disabled:opacity-50"
+                  className="ml-auto shrink-0 text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 disabled:opacity-50"
                 >
                   <X size={14} />
                 </button>

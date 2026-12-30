@@ -134,12 +134,12 @@ export default function InvoiceSection({
       <div className="flex items-center justify-between">
         <h2 className="font-medium">Invoice</h2>
         {paidAt ? (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset bg-emerald-50 text-emerald-700 ring-emerald-200">
+          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-900/60">
             <Check size={12} /> Paid
             {paymentMethod ? ` · ${paymentMethod}` : ""}
           </span>
         ) : (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset bg-amber-50 text-amber-800 ring-amber-200">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 ring-amber-200 dark:ring-amber-900/60">
             Unpaid · ${amount.toFixed(2)}
           </span>
         )}
@@ -218,12 +218,12 @@ export default function InvoiceSection({
         )}
       </div>
       {sendWarning && (
-        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
+        <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded p-2">
           {sendWarning}
         </p>
       )}
       {sendOk && (
-        <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded p-2">
+        <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded p-2">
           Invoice sent to {who}.
         </p>
       )}
@@ -333,7 +333,7 @@ export default function InvoiceSection({
       )}
 
       {error && (
-        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">
+        <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded p-2">
           {error}
         </p>
       )}

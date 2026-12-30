@@ -539,7 +539,7 @@ export default async function StageDetailPage({
               {/* Primary-only badge sits directly under the status pill
                   so the crew sees both pieces of info together. */}
               {stage.primary_only && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 ring-1 ring-inset ring-purple-200">
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 ring-1 ring-inset ring-purple-200 dark:ring-purple-900/60">
                   Primary only
                 </span>
               )}
@@ -632,7 +632,7 @@ export default async function StageDetailPage({
                   href={stage.zillow_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-800"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 dark:text-blue-300 hover:text-blue-800 dark:hover:text-blue-300"
                 >
                   View photos &amp; details on Zillow →
                 </a>
@@ -774,7 +774,7 @@ export default async function StageDetailPage({
                   ? `${signer.name ? `${signer.name} ` : ""}<${signer.email}>`
                   : "the signer";
                 return (
-                  <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2 space-y-2">
+                  <div className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded p-2 space-y-2">
                     <p className="font-medium">
                       A signing email bounced: it was not delivered.
                     </p>
@@ -964,12 +964,12 @@ function SignatureBadge({ status }: { status: string }) {
   const { label, tone } = signatureBadge(status);
   const toneClass =
     tone === "signed"
-      ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+      ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-900/60"
       : tone === "problem"
-      ? "bg-rose-50 text-rose-700 ring-rose-200"
+      ? "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 ring-rose-200 dark:ring-rose-900/60"
       : tone === "viewed"
-      ? "bg-red-50 text-red-900 ring-red-200"
-      : "bg-amber-50 text-amber-800 ring-amber-200";
+      ? "bg-red-50 dark:bg-red-950/40 text-red-900 dark:text-red-300 ring-red-200 dark:ring-red-900/60"
+      : "bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 ring-amber-200 dark:ring-amber-900/60";
   return (
     <span
       className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset ${toneClass}`}

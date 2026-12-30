@@ -191,7 +191,7 @@ export default function SetPasswordPage() {
             className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-brand"
           />
           {error && (
-            <div className="text-sm text-rose-700 bg-rose-50 rounded-lg px-3 py-2">
+            <div className="text-sm text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 rounded-lg px-3 py-2">
               {error}
             </div>
           )}

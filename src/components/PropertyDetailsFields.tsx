@@ -441,7 +441,7 @@ export default function PropertyDetailsFields({
       </button>
 
       {shownNote && (
-        <p role="status" className="text-xs text-amber-600 flex items-start gap-1">
+        <p role="status" className="text-xs text-amber-600 dark:text-amber-300 flex items-start gap-1">
           <AlertCircle size={13} className="mt-px shrink-0" />
           {shownNote === "partial"
             ? "Found on Zillow, but its beds, baths and square footage couldn't be filled in automatically (common before a home is listed). Enter them below."
@@ -457,7 +457,7 @@ export default function PropertyDetailsFields({
           that is the usual case and needs no warning. They still only fill
           empty fields. */}
       {checkShown && details.checkReason !== "facts" && (
-        <p role="status" className="text-xs text-amber-600 flex items-start gap-1">
+        <p role="status" className="text-xs text-amber-600 dark:text-amber-300 flex items-start gap-1">
           <AlertCircle size={13} className="mt-px shrink-0" />
           {details.checkReason === "recordsDown"
             ? "Filled in from public records because Zillow's listing service isn't answering right now. Check the numbers before saving."
@@ -545,7 +545,7 @@ export default function PropertyDetailsFields({
               href={activeZillowUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-800"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 dark:text-blue-300 hover:text-blue-800 dark:hover:text-blue-300"
             >
               View photos &amp; details on Zillow →
             </a>

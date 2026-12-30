@@ -21,7 +21,7 @@ export default function AppError({
 
   return (
     <div className="max-w-md mx-auto mt-10 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-6 space-y-3 text-center">
-      <AlertTriangle size={24} className="mx-auto text-amber-600" aria-hidden />
+      <AlertTriangle size={24} className="mx-auto text-amber-600 dark:text-amber-300" aria-hidden />
       <h1 className="text-lg font-semibold">This page didn&rsquo;t load</h1>
       <p className="text-sm text-slate-600 dark:text-slate-400">
         Something went wrong, often a dropped connection. Nothing you saved

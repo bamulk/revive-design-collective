@@ -302,7 +302,7 @@ export default function EstimateShareLink({
               type="button"
               onClick={deleteEstimate}
               disabled={pending}
-              className="inline-flex items-center gap-1.5 text-xs border border-rose-200 text-rose-700 rounded-lg px-2.5 py-1.5 hover:bg-rose-50 disabled:opacity-60 ml-auto"
+              className="inline-flex items-center gap-1.5 text-xs border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 rounded-lg px-2.5 py-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-60 ml-auto"
             >
               {busy === "delete" ? (
                 <>
@@ -324,12 +324,12 @@ export default function EstimateShareLink({
       </details>
 
       {error && (
-        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">
+        <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded p-2">
           {error}
         </p>
       )}
       {sentToast && (
-        <p className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded p-2 inline-flex items-center gap-1.5">
+        <p className="text-xs text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded p-2 inline-flex items-center gap-1.5">
           <Check size={12} /> {sentToast}
         </p>
       )}

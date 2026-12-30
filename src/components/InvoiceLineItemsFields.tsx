@@ -130,7 +130,7 @@ export default function InvoiceLineItemsFields({
                 />
               </div>
               <div className="col-span-3 sm:col-span-1 flex items-center justify-end gap-1">
-                <span className="sm:hidden text-xs text-slate-500 tabular-nums">
+                <span className="sm:hidden text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   {amt !== null ? fmtMoney(amt) : ""}
                 </span>
                 <button
@@ -138,7 +138,7 @@ export default function InvoiceLineItemsFields({
                   onClick={() => remove(i)}
                   disabled={rows.length === 1}
                   aria-label="Remove line item"
-                  className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400"
+                  className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-400"
                 >
                   <Trash2 size={16} />
                 </button>

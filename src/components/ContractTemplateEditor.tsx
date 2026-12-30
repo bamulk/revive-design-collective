@@ -151,7 +151,7 @@ export default function ContractTemplateEditor({
                     type="button"
                     onClick={() => remove(i)}
                     aria-label="Delete term"
-                    className="w-8 h-8 inline-flex items-center justify-center rounded text-rose-500 hover:bg-rose-50"
+                    className="w-8 h-8 inline-flex items-center justify-center rounded text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -169,12 +169,12 @@ export default function ContractTemplateEditor({
 
       <div className="sticky bottom-0 -mx-4 sm:mx-0 bg-white dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-700/70 p-4 flex items-center justify-end gap-3">
         {result?.ok && (
-          <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700">
+          <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
             <Check size={12} /> Saved
           </span>
         )}
         {result && !result.ok && (
-          <span className="text-xs text-rose-700">{result.error}</span>
+          <span className="text-xs text-rose-700 dark:text-rose-300">{result.error}</span>
         )}
         <button
           type="submit"

@@ -112,7 +112,7 @@ export default function PhotoPicker({
 
       <label
         htmlFor={`${name}_visible`}
-        className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg p-4 text-sm text-slate-600 dark:text-slate-400 cursor-pointer hover:border-brand hover:bg-amber-50/40 transition"
+        className="flex items-center justify-center gap-2 border-2 border-dashed border-slate-300 dark:border-slate-600 rounded-lg p-4 text-sm text-slate-600 dark:text-slate-400 cursor-pointer hover:border-brand hover:bg-brand/5 transition"
       >
         {processing > 0 ? (
           <>
@@ -150,9 +150,9 @@ export default function PhotoPicker({
               className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-sm"
             >
               <div className="min-w-0 flex items-center gap-2">
-                <Video size={14} className="shrink-0 text-slate-500" />
+                <Video size={14} className="shrink-0 text-slate-500 dark:text-slate-400" />
                 <span className="truncate">{v.name}</span>
-                <span className="shrink-0 text-xs text-slate-500 tabular-nums">
+                <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                   {(v.size / (1024 * 1024)).toFixed(1)} MB
                 </span>
               </div>
@@ -160,7 +160,7 @@ export default function PhotoPicker({
                 type="button"
                 onClick={() => pendingVideos.setVideos((prev) => prev.filter((_, j) => j !== i))}
                 aria-label={`Remove ${v.name}`}
-                className="shrink-0 w-7 h-7 inline-flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-700"
+                className="shrink-0 w-7 h-7 inline-flex items-center justify-center rounded-full text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700"
               >
                 <X size={14} />
               </button>

@@ -93,13 +93,13 @@ export default function BatchSendInvoicesButton({
           {progress === 1 ? "" : "s"} sent
         </span>
         {failures.length > 0 && (
-          <span className="text-[11px] text-rose-700 max-w-[16rem] leading-tight">
+          <span className="text-[11px] text-rose-700 dark:text-rose-300 max-w-[16rem] leading-tight">
             {failures.length} failed:{" "}
             {failures.map((f) => f.address).join(", ")}
           </span>
         )}
         {error && (
-          <span className="text-[11px] text-rose-700 max-w-[16rem] leading-tight">
+          <span className="text-[11px] text-rose-700 dark:text-rose-300 max-w-[16rem] leading-tight">
             {error}
           </span>
         )}
@@ -119,7 +119,7 @@ export default function BatchSendInvoicesButton({
           {eligibleCount === 1 ? "" : "s"}
         </button>
         {error && (
-          <span className="text-[11px] text-rose-700 max-w-[16rem] text-right leading-tight">
+          <span className="text-[11px] text-rose-700 dark:text-rose-300 max-w-[16rem] text-right leading-tight">
             {error}
           </span>
         )}

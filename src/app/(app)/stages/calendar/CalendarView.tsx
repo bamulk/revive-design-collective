@@ -413,8 +413,8 @@ function StageChip({
   // dashboard so the color language is consistent across the app.
   const tone =
     event.kind === "stage"
-      ? "bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100"
-      : "bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100";
+      ? "bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 border-blue-200 dark:border-blue-900/60 hover:bg-blue-100 dark:hover:bg-blue-900/40"
+      : "bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-300 border-orange-200 dark:border-orange-900/60 hover:bg-orange-100 dark:hover:bg-orange-900/40";
   return (
     <Link
       href={`/stages/${event.stage.id}`}

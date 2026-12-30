@@ -131,12 +131,12 @@ export default async function EstimateAcceptPage({
               )}
             </div>
             {isAccepted && (
-              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ring-1 ring-inset bg-emerald-50 text-emerald-700 ring-emerald-200">
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ring-1 ring-inset bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-900/60">
                 Accepted
               </span>
             )}
             {isDeclined && (
-              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ring-1 ring-inset bg-rose-50 text-rose-700 ring-rose-200">
+              <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ring-1 ring-inset bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 ring-rose-200 dark:ring-rose-900/60">
                 Declined
               </span>
             )}

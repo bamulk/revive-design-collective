@@ -445,7 +445,7 @@ export default function StagePhotoUploader({
           </span>
         )}
         {errored > 0 && (
-          <span className="text-xs text-rose-600 inline-flex items-center gap-1">
+          <span className="text-xs text-rose-600 dark:text-rose-300 inline-flex items-center gap-1">
             <AlertCircle size={12} />
             {errored} failed
           </span>

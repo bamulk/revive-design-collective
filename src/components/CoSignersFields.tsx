@@ -64,7 +64,7 @@ export function CoSignerRows({
             type="button"
             onClick={() => setRows(rows.filter((x) => x.key !== r.key))}
             aria-label={`Remove co-signer ${i + 1}`}
-            className="mt-1.5 p-1.5 rounded text-slate-500 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="mt-1.5 p-1.5 rounded text-slate-500 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X size={16} />
           </button>

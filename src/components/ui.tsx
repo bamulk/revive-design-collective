@@ -111,11 +111,11 @@ export function StatusBadge({ status }: { status: string }) {
   //   completed → slate (neutral)
   //   cancelled → rose
   const styles: Record<string, string> = {
-    scheduled: "bg-blue-50 text-blue-700 ring-blue-200",
-    staged: "bg-orange-50 text-orange-800 ring-orange-200",
-    destaged: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-    completed: "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 ring-slate-200",
-    cancelled: "bg-rose-50 text-rose-700 ring-rose-200",
+    scheduled: "bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 ring-blue-200 dark:ring-blue-900/60",
+    staged: "bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-300 ring-orange-200 dark:ring-orange-900/60",
+    destaged: "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-900/60",
+    completed: "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 ring-slate-200 dark:ring-slate-700",
+    cancelled: "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 ring-rose-200 dark:ring-rose-900/60",
   };
   // Display labels — DB value 'destaged' is shown as 'Destages' to
   // match the section name used throughout the app.
@@ -129,7 +129,7 @@ export function StatusBadge({ status }: { status: string }) {
   return (
     <span
       className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ring-1 ring-inset ${
-        styles[status] ?? "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 ring-slate-200"
+        styles[status] ?? "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 ring-slate-200 dark:ring-slate-700"
       }`}
     >
       {LABEL[status] ?? status}

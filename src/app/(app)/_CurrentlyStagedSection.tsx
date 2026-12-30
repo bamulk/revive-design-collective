@@ -138,12 +138,12 @@ export default async function CurrentlyStagedSection() {
 function DaysStagedBadge({ days }: { days: number }) {
   const tone =
     days <= 30
-      ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+      ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-900/60"
       : days <= 60
-      ? "bg-amber-50 text-amber-800 ring-amber-200"
+      ? "bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 ring-amber-200 dark:ring-amber-900/60"
       : days <= 90
-      ? "bg-orange-50 text-orange-800 ring-orange-200"
-      : "bg-rose-50 text-rose-700 ring-rose-200";
+      ? "bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-300 ring-orange-200 dark:ring-orange-900/60"
+      : "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 ring-rose-200 dark:ring-rose-900/60";
   return (
     <span
       className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1 ring-inset tabular-nums ${tone}`}

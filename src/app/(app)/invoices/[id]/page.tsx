@@ -206,12 +206,12 @@ export default async function InvoiceDetailPage({
             {Number(inv.discount) > 0 && (
               <>
                 <tr>
-                  <td colSpan={3} className="px-4 pt-3 text-right text-slate-500">Subtotal</td>
+                  <td colSpan={3} className="px-4 pt-3 text-right text-slate-500 dark:text-slate-400">Subtotal</td>
                   <td className="px-4 pt-3 text-right tabular-nums">{fmtMoney(subtotal)}</td>
                 </tr>
                 <tr>
-                  <td colSpan={3} className="px-4 py-1 text-right text-slate-500">Discount</td>
-                  <td className="px-4 py-1 text-right tabular-nums text-slate-500">
+                  <td colSpan={3} className="px-4 py-1 text-right text-slate-500 dark:text-slate-400">Discount</td>
+                  <td className="px-4 py-1 text-right tabular-nums text-slate-500 dark:text-slate-400">
                     -{fmtMoney(Number(inv.discount))}
                   </td>
                 </tr>

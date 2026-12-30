@@ -87,7 +87,7 @@ export default async function MaintenancePage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <Truck size={16} className="text-slate-500 shrink-0" />
+                      <Truck size={16} className="text-slate-500 dark:text-slate-400 shrink-0" />
                       <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
                         {v.name}
                       </span>

@@ -14,7 +14,7 @@ export default async function BoaImportPage() {
         title="Import Bank of America activity"
         subtitle="Paste your Activity export — either download format works — and we'll parse, dedupe, and save the outflows"
       />
-      <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-sm text-blue-900 space-y-2">
+      <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 rounded-xl p-4 text-sm text-blue-900 dark:text-blue-300 space-y-2">
         <p className="font-medium">How to get the data from BoA</p>
         <ol className="list-decimal list-inside space-y-1 text-blue-900/90">
           <li>Sign in to bankofamerica.com</li>

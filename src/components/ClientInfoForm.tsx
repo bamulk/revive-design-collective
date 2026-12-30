@@ -126,7 +126,7 @@ export default function ClientInfoForm({
           </span>
         )}
         {status === "error" && (
-          <span role="alert" className="text-sm text-rose-700">
+          <span role="alert" className="text-sm text-rose-700 dark:text-rose-300">
             Couldn&rsquo;t save — please try again.
           </span>
         )}
@@ -139,7 +139,7 @@ export default function ClientInfoForm({
           <button
             type="button"
             onClick={() => setConfirmingDelete(true)}
-            className="text-red-600 rounded-lg px-4 py-2.5 border border-red-200 sm:ml-auto"
+            className="text-red-600 dark:text-red-300 rounded-lg px-4 py-2.5 border border-red-200 dark:border-red-900/60 sm:ml-auto"
           >
             Delete
           </button>

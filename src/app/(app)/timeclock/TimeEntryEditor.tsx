@@ -51,7 +51,7 @@ export default function TimeEntryEditor({
         onClick={() => setOpen(true)}
         className={
           triggerClassName ??
-          "text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
+          "text-xs text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
         }
       >
         {triggerLabel}
@@ -128,7 +128,7 @@ export default function TimeEntryEditor({
           />
         </label>
       </div>
-      {error && <p className="text-xs text-rose-600">{error}</p>}
+      {error && <p className="text-xs text-rose-600 dark:text-rose-300">{error}</p>}
       <div className="flex items-center gap-2">
         <button
           disabled={saving}

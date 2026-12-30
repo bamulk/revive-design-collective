@@ -161,14 +161,14 @@ export default function LoginPage() {
         </div>
 
         {mode === "reset" && resetSent && (
-          <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+          <p className="text-sm text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded-lg px-3 py-2">
             If that email has an account, a reset link is on its way. Check
             your inbox, tap the link, and choose a new password.
           </p>
         )}
 
         {error && (
-          <p className="text-red-600 text-sm bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+          <p className="text-red-600 dark:text-red-300 text-sm bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/60 rounded-lg px-3 py-2">
             {error}
           </p>
         )}

@@ -76,7 +76,7 @@ export default function EstimateAcceptButtons({ token }: { token: string }) {
           </button>
         </div>
         {result && !result.ok && (
-          <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">
+          <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded p-2">
             {result.error}
           </p>
         )}
@@ -118,7 +118,7 @@ export default function EstimateAcceptButtons({ token }: { token: string }) {
           </button>
         </div>
         {result && !result.ok && (
-          <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">
+          <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded p-2">
             {result.error}
           </p>
         )}
@@ -153,7 +153,7 @@ export default function EstimateAcceptButtons({ token }: { token: string }) {
         </button>
       </div>
       {result && !result.ok && (
-        <p className="text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded p-2">
+        <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded p-2">
           {result.error}
         </p>
       )}

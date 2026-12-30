@@ -272,11 +272,11 @@ function PhotoDeleteButton({
     );
   }
   return (
-    <div className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-rose-50 ring-1 ring-rose-200 px-1 py-0.5 shadow-md">
+    <div className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 rounded-full bg-rose-50 dark:bg-rose-950/40 ring-1 ring-rose-200 dark:ring-rose-900/60 px-1 py-0.5 shadow-md">
       <button
         type="button"
         onClick={cancel}
-        className="text-[11px] font-medium text-rose-800 px-2 py-0.5 rounded-full hover:bg-rose-100"
+        className="text-[11px] font-medium text-rose-800 dark:text-rose-300 px-2 py-0.5 rounded-full hover:bg-rose-100 dark:hover:bg-rose-900/40"
       >
         Cancel
       </button>

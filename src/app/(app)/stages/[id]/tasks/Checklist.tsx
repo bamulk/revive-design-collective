@@ -157,7 +157,7 @@ export default function Checklist({
             <button
               type="button"
               onClick={() => handleDelete(t)}
-              className="sm:opacity-0 sm:group-hover:opacity-100 text-slate-400 dark:text-slate-500 hover:text-red-600 p-2 -m-1"
+              className="sm:opacity-0 sm:group-hover:opacity-100 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-300 p-2 -m-1"
               aria-label="Delete task"
             >
               <Trash2 size={16} />

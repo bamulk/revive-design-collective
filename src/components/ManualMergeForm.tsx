@@ -70,7 +70,7 @@ export default function ManualMergeForm({ options }: { options: Option[] }) {
 
       <div className="flex items-center justify-end gap-3">
         {error && (
-          <p className="text-xs text-rose-600">{error}</p>
+          <p className="text-xs text-rose-600 dark:text-rose-300">{error}</p>
         )}
         <button
           type="button"
@@ -115,8 +115,8 @@ function Picker({
   const selected = options.find((o) => o.id === selectedId);
   const toneClass =
     tone === "emerald"
-      ? "border-emerald-200 bg-emerald-50"
-      : "border-rose-200 bg-rose-50";
+      ? "border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40"
+      : "border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40";
 
   return (
     <div className="space-y-2">

@@ -719,7 +719,7 @@ export default async function FinancePage() {
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
-                    <MobileStat label="Billed" tone="text-emerald-700">
+                    <MobileStat label="Billed" tone="text-emerald-700 dark:text-emerald-300">
                       {fmtMoney(m.billed)}
                     </MobileStat>
                     <MobileStat
@@ -728,7 +728,7 @@ export default async function FinancePage() {
                     >
                       {m.expected > 0 ? fmtMoney(m.expected) : "—"}
                     </MobileStat>
-                    <MobileStat label="Expense" tone="text-rose-700">
+                    <MobileStat label="Expense" tone="text-rose-700 dark:text-rose-300">
                       {fmtMoney(m.expense)}
                     </MobileStat>
                     <MobileStat
@@ -736,7 +736,7 @@ export default async function FinancePage() {
                       tone={
                         net >= 0
                           ? "text-slate-900 dark:text-slate-100"
-                          : "text-rose-700"
+                          : "text-rose-700 dark:text-rose-300"
                       }
                     >
                       {fmtMoney(net)}
@@ -752,7 +752,7 @@ export default async function FinancePage() {
                           ? "text-slate-400 dark:text-slate-500"
                           : profitPerStage >= 0
                             ? "text-emerald-700 dark:text-emerald-400"
-                            : "text-rose-700"
+                            : "text-rose-700 dark:text-rose-300"
                       }`}
                     >
                       {profitPerStage == null ? "—" : fmtMoney(profitPerStage)}
@@ -800,18 +800,18 @@ export default async function FinancePage() {
                     <td className="py-2 text-right tabular-nums text-indigo-700 dark:text-indigo-300">
                       {m.stages}
                     </td>
-                    <td className="py-2 text-right tabular-nums text-emerald-700">
+                    <td className="py-2 text-right tabular-nums text-emerald-700 dark:text-emerald-300">
                       {fmtMoney(m.billed)}
                     </td>
                     <td className="py-2 text-right tabular-nums text-slate-500 dark:text-slate-400">
                       {m.expected > 0 ? fmtMoney(m.expected) : "—"}
                     </td>
-                    <td className="py-2 text-right tabular-nums text-rose-700">
+                    <td className="py-2 text-right tabular-nums text-rose-700 dark:text-rose-300">
                       {fmtMoney(m.expense)}
                     </td>
                     <td
                       className={`py-2 text-right tabular-nums font-medium ${
-                        net >= 0 ? "text-slate-900 dark:text-slate-100" : "text-rose-700"
+                        net >= 0 ? "text-slate-900 dark:text-slate-100" : "text-rose-700 dark:text-rose-300"
                       }`}
                     >
                       {fmtMoney(net)}
@@ -822,7 +822,7 @@ export default async function FinancePage() {
                           ? "text-slate-400 dark:text-slate-500"
                           : profitPerStage >= 0
                             ? "text-emerald-700 dark:text-emerald-400"
-                            : "text-rose-700"
+                            : "text-rose-700 dark:text-rose-300"
                       }`}
                     >
                       {profitPerStage == null ? "—" : fmtMoney(profitPerStage)}
@@ -886,10 +886,10 @@ export default async function FinancePage() {
                       <td className="py-2 text-right tabular-nums text-indigo-700 dark:text-indigo-300">
                         {m.stages}
                       </td>
-                      <td className="py-2 text-right tabular-nums text-emerald-700">
+                      <td className="py-2 text-right tabular-nums text-emerald-700 dark:text-emerald-300">
                         {fmtMoney(m.billed)}
                       </td>
-                      <td className="py-2 text-right tabular-nums text-rose-700">
+                      <td className="py-2 text-right tabular-nums text-rose-700 dark:text-rose-300">
                         {payroll > 0 ? fmtMoney(payroll) : "—"}
                       </td>
                       <td
@@ -898,7 +898,7 @@ export default async function FinancePage() {
                             ? "text-slate-400 dark:text-slate-500"
                             : netPerStage >= 0
                               ? "text-emerald-700 dark:text-emerald-400"
-                              : "text-rose-700"
+                              : "text-rose-700 dark:text-rose-300"
                         }`}
                       >
                         {netPerStage == null ? "—" : fmtMoney(netPerStage)}
@@ -1075,7 +1075,7 @@ export default async function FinancePage() {
                       <td className="p-3 text-slate-500 dark:text-slate-400 text-xs">
                         {e.source ?? "manual"}
                       </td>
-                      <td className="p-3 text-right text-rose-700 tabular-nums font-medium">
+                      <td className="p-3 text-right text-rose-700 dark:text-rose-300 tabular-nums font-medium">
                         -{fmtMoney(Number(e.amount))}
                       </td>
                       <td className="p-3 text-right">

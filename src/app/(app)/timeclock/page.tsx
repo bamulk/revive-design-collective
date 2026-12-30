@@ -226,7 +226,7 @@ export default async function TimeClockPage({
           <div className="flex items-center gap-3">
             <Clock
               size={20}
-              className={open ? "text-emerald-600" : "text-slate-400"}
+              className={open ? "text-emerald-600 dark:text-emerald-300" : "text-slate-400"}
             />
             <div>
               {open ? (
@@ -316,7 +316,7 @@ export default async function TimeClockPage({
                             {r.clock_out ? (
                               pacificTime(r.clock_out)
                             ) : (
-                              <span className="text-emerald-600 font-medium">
+                              <span className="text-emerald-600 dark:text-emerald-300 font-medium">
                                 now
                               </span>
                             )}
@@ -334,7 +334,7 @@ export default async function TimeClockPage({
                             data-no-loader
                             action={deleteEntryAction.bind(null, r.id)}
                           >
-                            <button className="text-xs text-slate-400 hover:text-rose-600">
+                            <button className="text-xs text-slate-400 hover:text-rose-600 dark:hover:text-rose-300">
                               Delete
                             </button>
                           </form>
@@ -430,7 +430,7 @@ export default async function TimeClockPage({
                               {r.clock_out ? (
                                 pacificTime(r.clock_out)
                               ) : (
-                                <span className="text-emerald-600 font-medium">
+                                <span className="text-emerald-600 dark:text-emerald-300 font-medium">
                                   now
                                 </span>
                               )}
@@ -448,7 +448,7 @@ export default async function TimeClockPage({
                               data-no-loader
                               action={deleteEntryAction.bind(null, r.id)}
                             >
-                              <button className="text-xs text-slate-400 hover:text-rose-600">
+                              <button className="text-xs text-slate-400 hover:text-rose-600 dark:hover:text-rose-300">
                                 Delete
                               </button>
                             </form>

@@ -540,7 +540,7 @@ function StageCard({
                     </>
                   )}
                   {stage.primary_only && (
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-purple-100 text-purple-800 ring-1 ring-inset ring-purple-200">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-purple-100 dark:bg-purple-900/40 text-purple-800 dark:text-purple-300 ring-1 ring-inset ring-purple-200 dark:ring-purple-900/60">
                       Primary only
                     </span>
                   )}
@@ -566,7 +566,7 @@ function StageCard({
                 {/* Upcoming stages haven't been worked/billed yet, so no
                     "Unpaid" tag — only show Paid on the rare prepaid one. */}
                 {isAdmin && stage.paid_at && (
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium ring-1 ring-inset bg-emerald-50 text-emerald-700 ring-emerald-200">
+                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium ring-1 ring-inset bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-900/60">
                     <CircleDollarSign size={10} /> Paid
                   </span>
                 )}
@@ -627,11 +627,11 @@ function StageCard({
                 )}
                 {isAdmin &&
                   (stage.paid_at ? (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium ring-1 ring-inset bg-emerald-50 text-emerald-700 ring-emerald-200">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-medium ring-1 ring-inset bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-900/60">
                       <CircleDollarSign size={10} /> Paid
                     </span>
                   ) : (
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium ring-1 ring-inset bg-amber-50 text-amber-800 ring-amber-200">
+                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium ring-1 ring-inset bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 ring-amber-200 dark:ring-amber-900/60">
                       Unpaid
                     </span>
                   ))}
@@ -652,11 +652,11 @@ function DatePill({ date }: { date: string }) {
 
   let tone: string;
   if (date === todayStr) {
-    tone = "bg-emerald-50 text-emerald-700 ring-emerald-200";
+    tone = "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 ring-emerald-200 dark:ring-emerald-900/60";
   } else if (date < todayStr) {
-    tone = "bg-rose-50 text-rose-700 ring-rose-200";
+    tone = "bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 ring-rose-200 dark:ring-rose-900/60";
   } else {
-    tone = "bg-amber-50 text-amber-800 ring-amber-200";
+    tone = "bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 ring-amber-200 dark:ring-amber-900/60";
   }
 
   // Display as mm/dd/yy — keeps the columns aligned and matches the

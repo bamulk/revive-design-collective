@@ -68,12 +68,12 @@ export default function PaymentsSection({
       {/* Money summary */}
       <div className="grid grid-cols-3 gap-3 text-sm">
         <SumCell label="Invoice">{fmtMoney(stageAmount)}</SumCell>
-        <SumCell label="Paid so far" tone="text-emerald-700">
+        <SumCell label="Paid so far" tone="text-emerald-700 dark:text-emerald-300">
           {fmtMoney(total)}
         </SumCell>
         <SumCell
           label="Outstanding"
-          tone={outstanding > 0 ? "text-rose-700" : "text-slate-500"}
+          tone={outstanding > 0 ? "text-rose-700 dark:text-rose-300" : "text-slate-500 dark:text-slate-400"}
         >
           {fmtMoney(outstanding)}
         </SumCell>

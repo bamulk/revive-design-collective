@@ -138,7 +138,7 @@ export default function PlanRow({
                         on
                           ? "bg-emerald-600 text-white"
                           : free
-                            ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-300 hover:bg-emerald-100 dark:bg-emerald-950/30 dark:text-emerald-200 dark:ring-emerald-700"
+                            ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-200 dark:ring-emerald-700"
                             : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                       }`}
                     >

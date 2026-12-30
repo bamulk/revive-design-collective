@@ -50,7 +50,7 @@ export default function MergeGroupForm({
             key={c.id}
             className={`flex items-center justify-between gap-3 px-3 py-2 rounded-lg cursor-pointer border transition ${
               c.id === keepId
-                ? "bg-emerald-50 border-emerald-200"
+                ? "bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900/60"
                 : "bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
             }`}
           >
@@ -110,7 +110,7 @@ export default function MergeGroupForm({
       </div>
 
       {error && (
-        <p className="text-xs text-rose-600 bg-rose-50 border border-rose-200 rounded p-2">
+        <p className="text-xs text-rose-600 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded p-2">
           {error}
         </p>
       )}

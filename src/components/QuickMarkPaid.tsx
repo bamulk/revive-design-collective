@@ -90,7 +90,7 @@ export default function QuickMarkPaid({ stageId }: { stageId: string }) {
       {/* Visible error — a tooltip-only error is invisible on touch
           devices, which made failures look like the button did nothing. */}
       {error && (
-        <span className="w-full text-[11px] text-rose-700 leading-tight">
+        <span className="w-full text-[11px] text-rose-700 dark:text-rose-300 leading-tight">
           {error}
         </span>
       )}

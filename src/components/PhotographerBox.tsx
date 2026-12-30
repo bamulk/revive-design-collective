@@ -199,7 +199,7 @@ export default function PhotographerBox({
             Cancel
           </button>
           {error && (
-            <span className="w-full text-xs text-rose-700">{error}</span>
+            <span className="w-full text-xs text-rose-700 dark:text-rose-300">{error}</span>
           )}
         </div>
       )}

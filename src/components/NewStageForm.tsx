@@ -151,7 +151,7 @@ export default function NewStageForm({
                         ? "text-rose-700 dark:text-rose-300"
                         : p.state === "done"
                           ? "text-emerald-700 dark:text-emerald-300"
-                          : "text-slate-500"
+                          : "text-slate-500 dark:text-slate-400"
                     }
                   >
                     {p.state === "error" ? p.error : p.state === "done" ? "Uploaded" : p.state === "uploading" ? "Uploading…" : "Waiting"}

@@ -201,9 +201,9 @@ export default async function VehicleDetailPage({
               <li key={l.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
                 <div className="flex items-center gap-2 min-w-0">
                   {l.kind === "oil_change" ? (
-                    <Droplet size={14} className="text-amber-600 shrink-0" />
+                    <Droplet size={14} className="text-amber-600 dark:text-amber-300 shrink-0" />
                   ) : (
-                    <Wrench size={14} className="text-slate-500 shrink-0" />
+                    <Wrench size={14} className="text-slate-500 dark:text-slate-400 shrink-0" />
                   )}
                   <div className="min-w-0">
                     <div className="font-medium text-slate-900 dark:text-slate-100">
@@ -226,7 +226,7 @@ export default async function VehicleDetailPage({
                 </div>
                 {isAdmin && (
                   <form data-no-loader action={deleteServiceLogAction.bind(null, l.id, vehicle.id)}>
-                    <button className="text-xs text-slate-400 hover:text-rose-600">Delete</button>
+                    <button className="text-xs text-slate-400 hover:text-rose-600 dark:hover:text-rose-300">Delete</button>
                   </form>
                 )}
               </li>

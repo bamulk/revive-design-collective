@@ -63,7 +63,7 @@ export default async function EstimateDetailPage({
 
       {/* Status badge / state callout */}
       {isAccepted && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 text-sm text-emerald-800">
+        <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded-xl p-4 text-sm text-emerald-800 dark:text-emerald-300">
           ✅ Accepted on{" "}
           {new Date(stage.estimate_accepted_at!).toLocaleString()}. The
           stage has been added to your board —{" "}
@@ -74,7 +74,7 @@ export default async function EstimateDetailPage({
         </div>
       )}
       {isDeclined && (
-        <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-sm text-rose-800">
+        <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-xl p-4 text-sm text-rose-800 dark:text-rose-300">
           ❌ Declined on{" "}
           {new Date(stage.estimate_declined_at!).toLocaleString()}.
         </div>

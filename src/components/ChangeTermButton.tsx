@@ -144,7 +144,7 @@ export default function ChangeTermButton({
           Enter a whole number of days between 1 and {MAX_STAGE_LENGTH}.
         </p>
       )}
-      {same && <p className="text-slate-500">That&rsquo;s already the current term.</p>}
+      {same && <p className="text-slate-500 dark:text-slate-400">That&rsquo;s already the current term.</p>}
       {valid && !same && newDestage && (
         <p>
           Destage moves to <strong>{formatMDY(newDestage)}</strong>.{" "}

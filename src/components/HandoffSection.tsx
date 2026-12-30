@@ -72,7 +72,7 @@ export default function HandoffSection({
   return (
     <section className="bg-white dark:bg-slate-900 border rounded-xl p-5 space-y-3">
       <div className="flex items-center gap-2">
-        <ArrowRightLeft size={15} className="text-slate-500" />
+        <ArrowRightLeft size={15} className="text-slate-500 dark:text-slate-400" />
         <h2 className="font-medium">Signer</h2>
       </div>
 

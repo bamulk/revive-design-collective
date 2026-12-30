@@ -192,7 +192,7 @@ export default function ClientSelect({
                           }}
                           className={`w-full text-left flex items-center gap-2 px-3 py-2 text-sm ${
                             isSel
-                              ? "bg-amber-50 text-brand font-medium"
+                              ? "bg-brand/10 text-brand font-medium"
                               : "text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-900"
                           }`}
                         >
@@ -224,7 +224,7 @@ export default function ClientSelect({
           )}
         </div>
       ) : (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-2">
+        <div className="rounded-lg border border-brand/25 bg-brand/5 p-3 space-y-2">
           <ImportContactButton
             onImport={({ name, email, phone }) => {
               if (name) setNewName(name);

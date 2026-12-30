@@ -78,7 +78,7 @@ export default function ResendInvoiceButton({
           <Mail size={12} /> {label}
         </button>
         {error && (
-          <span className="text-[11px] text-rose-700 max-w-[14rem] text-right leading-tight">
+          <span className="text-[11px] text-rose-700 dark:text-rose-300 max-w-[14rem] text-right leading-tight">
             {error}
           </span>
         )}

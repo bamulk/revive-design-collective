@@ -94,7 +94,7 @@ export default function CoSignersSection({
               : "text-base font-semibold tracking-tight inline-flex items-center gap-2"
           }
         >
-          <UserPlus size={bare ? 14 : 16} className="text-slate-500" />
+          <UserPlus size={bare ? 14 : 16} className="text-slate-500 dark:text-slate-400" />
           Co-signers
         </h2>
         {!editing && (

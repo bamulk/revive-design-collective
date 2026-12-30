@@ -98,7 +98,7 @@ export default function CustomLineItemsFields({
                 type="button"
                 onClick={() => remove(i)}
                 aria-label="Remove line item"
-                className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                className="shrink-0 w-9 h-9 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40"
               >
                 <Trash2 size={16} />
               </button>

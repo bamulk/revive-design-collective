@@ -161,7 +161,7 @@ export default function ManualExtensionForm({
       )}
 
       {error && (
-        <p className="text-xs text-rose-700 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 rounded p-2">
+        <p className="text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/50 rounded p-2">
           {error}
         </p>
       )}

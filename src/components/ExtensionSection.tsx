@@ -331,7 +331,7 @@ function ExtensionRowCard({
       </div>
 
       {err && (
-        <p className="text-xs text-rose-700 flex items-center gap-1">
+        <p className="text-xs text-rose-700 dark:text-rose-300 flex items-center gap-1">
           <AlertCircle size={11} /> {err}
         </p>
       )}

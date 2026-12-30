@@ -120,7 +120,7 @@ export default function PortalLoginPage() {
               <button
                 type="button"
                 onClick={handleSignOut}
-                className="text-sm text-slate-600 dark:text-slate-400 hover:text-rose-700"
+                className="text-sm text-slate-600 dark:text-slate-400 hover:text-rose-700 dark:hover:text-rose-300"
               >
                 Sign out and use a different email
               </button>
@@ -162,7 +162,7 @@ export default function PortalLoginPage() {
             />
 
             {error && (
-              <p className="text-red-600 text-sm bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+              <p className="text-red-600 dark:text-red-300 text-sm bg-red-50 dark:bg-red-950/40 border border-red-100 dark:border-red-900/60 rounded-lg px-3 py-2">
                 {error}
               </p>
             )}

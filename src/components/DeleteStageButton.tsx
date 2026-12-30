@@ -65,7 +65,7 @@ export default function DeleteStageButton({
         type="button"
         onClick={() => setConfirming(true)}
         disabled={pending}
-        className="shrink-0 inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-rose-200 text-rose-700 hover:bg-rose-50 rounded-lg px-3 py-2 text-sm disabled:opacity-60"
+        className="shrink-0 inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg px-3 py-2 text-sm disabled:opacity-60"
       >
         <Trash2 size={14} /> Delete
       </button>
