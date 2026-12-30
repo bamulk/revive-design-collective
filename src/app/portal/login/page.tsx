@@ -78,10 +78,6 @@ export default function PortalLoginPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-6 relative overflow-hidden">
-      <div className="absolute inset-0 -z-10">
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-amber-200 rounded-full opacity-20 blur-3xl" />
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-amber-200 rounded-full opacity-20 blur-3xl" />
-      </div>
 
       <div className="w-full max-w-sm bg-white dark:bg-slate-900/90 backdrop-blur-sm p-8 rounded-2xl shadow-xl shadow-slate-900/5 border border-slate-200 dark:border-slate-700/70 space-y-5">
         <div className="flex items-center gap-3">
@@ -117,7 +113,7 @@ export default function PortalLoginPage() {
             <div className="flex flex-col gap-2">
               <a
                 href="/portal"
-                className="block w-full text-center bg-brand text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-brand-hover"
+                className="block w-full text-center bg-brand text-on-brand rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-brand-hover"
               >
                 Open my portal
               </a>

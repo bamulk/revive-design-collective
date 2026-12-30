@@ -47,7 +47,7 @@ export default function InvoiceBillToFields({
             onClick={() => setMode("client")}
             className={`px-3 py-1.5 rounded-md ${
               mode === "client"
-                ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
+                ? "bg-ink text-on-ink"
                 : "text-slate-600 dark:text-slate-300"
             }`}
           >
@@ -58,7 +58,7 @@ export default function InvoiceBillToFields({
             onClick={() => setMode("other")}
             className={`px-3 py-1.5 rounded-md ${
               mode === "other"
-                ? "bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
+                ? "bg-ink text-on-ink"
                 : "text-slate-600 dark:text-slate-300"
             }`}
           >

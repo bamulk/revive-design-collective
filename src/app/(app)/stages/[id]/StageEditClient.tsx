@@ -85,7 +85,7 @@ export function EnterEditButton() {
     <button
       type="button"
       onClick={enterEdit}
-      className="inline-flex items-center gap-1.5 bg-slate-900 text-white rounded-lg px-3 py-2 text-sm hover:bg-slate-800"
+      className="inline-flex items-center gap-1.5 bg-brand text-on-brand rounded-lg px-3 py-2 text-sm hover:bg-brand-hover"
     >
       <Pencil size={14} /> Edit
     </button>

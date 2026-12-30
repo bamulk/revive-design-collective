@@ -71,8 +71,8 @@ export default function CollapsibleSection({
             className="
               inline-flex items-center justify-center
               w-8 h-8 rounded-lg
-              bg-amber-50 text-brand
-              ring-1 ring-amber-100
+              bg-brand/10 text-brand
+              ring-1 ring-brand/15
               transition-transform duration-150
               -rotate-90 group-open:rotate-0
             "

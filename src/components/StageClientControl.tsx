@@ -100,7 +100,7 @@ export default function StageClientControl({
         type="button"
         onClick={save}
         disabled={pending || !selected || selected === currentClientId}
-        className="inline-flex items-center gap-1.5 bg-slate-900 text-white dark:bg-white dark:text-slate-900 rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-60"
+        className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-2.5 py-1.5 text-xs disabled:opacity-60"
       >
         {pending ? (
           <>

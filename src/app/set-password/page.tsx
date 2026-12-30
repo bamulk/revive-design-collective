@@ -121,10 +121,6 @@ export default function SetPasswordPage() {
 
   return (
     <div className="min-h-screen flex items-center justify-center p-6 relative overflow-hidden">
-      <div className="absolute inset-0 -z-10">
-        <div className="absolute top-0 left-1/4 w-96 h-96 bg-amber-200 rounded-full opacity-20 blur-3xl" />
-        <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-amber-200 rounded-full opacity-20 blur-3xl" />
-      </div>
       <div className="w-full max-w-sm bg-white dark:bg-slate-900 rounded-2xl shadow-lg border border-slate-200 dark:border-slate-700 p-7 space-y-5">
         <div className="flex items-center gap-3">
           <Image
@@ -178,7 +174,7 @@ export default function SetPasswordPage() {
             value={pw}
             onChange={(e) => setPw(e.target.value)}
             disabled={!bootstrapped || loading}
-            className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-amber-300"
+            className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-brand"
           />
           <label htmlFor="confirm-password" className="sr-only">
             Confirm password
@@ -192,7 +188,7 @@ export default function SetPasswordPage() {
             value={pw2}
             onChange={(e) => setPw2(e.target.value)}
             disabled={!bootstrapped || loading}
-            className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-amber-300"
+            className="w-full border border-slate-200 dark:border-slate-700 rounded-lg px-3 py-2.5 text-base focus:outline-none focus:ring-2 focus:ring-brand"
           />
           {error && (
             <div className="text-sm text-rose-700 bg-rose-50 rounded-lg px-3 py-2">
@@ -202,7 +198,7 @@ export default function SetPasswordPage() {
           <button
             type="submit"
             disabled={!bootstrapped || loading}
-            className="w-full bg-brand hover:bg-brand-hover disabled:opacity-60 text-white rounded-lg py-2.5 font-medium"
+            className="w-full bg-brand hover:bg-brand-hover disabled:opacity-60 text-on-brand rounded-lg py-2.5 font-medium"
           >
             {loading ? "Saving…" : "Set password & sign in"}
           </button>

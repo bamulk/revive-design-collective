@@ -78,9 +78,9 @@ export default function ClientsGrid({ clients }: { clients: ClientCard[] }) {
               <Link
                 key={c.id}
                 href={`/clients/${c.id}`}
-                className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 shadow-sm hover:shadow hover:border-slate-300 dark:border-slate-600 active:bg-slate-50 dark:bg-slate-900 transition flex items-start gap-3"
+                className="group bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl p-4 shadow-sm hover:shadow hover:border-slate-300 dark:hover:border-slate-600 active:bg-slate-50 dark:active:bg-slate-800 transition flex items-start gap-3"
               >
-                <span className="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-full bg-amber-50 text-brand ring-1 ring-amber-100 text-sm font-semibold">
+                <span className="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-full bg-brand/10 text-brand ring-1 ring-brand/15 text-sm font-semibold">
                   {initials || <User size={16} />}
                 </span>
                 <div className="min-w-0 flex-1 space-y-1">

@@ -179,7 +179,7 @@ export default function ContractTemplateEditor({
         <button
           type="submit"
           disabled={pending}
-          className="bg-brand hover:bg-brand-hover disabled:opacity-60 text-white rounded-lg px-4 py-2 text-sm inline-flex items-center gap-2"
+          className="bg-brand hover:bg-brand-hover disabled:opacity-60 text-on-brand rounded-lg px-4 py-2 text-sm inline-flex items-center gap-2"
         >
           {pending ? (
             <>

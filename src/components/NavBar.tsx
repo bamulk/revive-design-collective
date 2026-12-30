@@ -242,7 +242,7 @@ export default function NavBar({
               className="mx-2.5 h-5 w-px bg-slate-300 dark:bg-slate-600"
               aria-hidden="true"
             />
-            <span className="text-xl sm:text-2xl font-normal tracking-wide text-brand">
+            <span className="text-xl sm:text-2xl font-normal tracking-wide text-sage">
               Design Collective
             </span>
           </Link>
@@ -259,7 +259,7 @@ export default function NavBar({
                   prefetch={false}
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md ${
                     active
-                      ? "bg-slate-900 text-white"
+                      ? "bg-brand/12 text-brand-hover"
                       : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:text-slate-100"
                   }`}
                 >
@@ -393,7 +393,7 @@ function MoreMenu({
         aria-expanded={open}
         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm ${
           active
-            ? "bg-slate-900 text-white"
+            ? "bg-brand/12 text-brand-hover"
             : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:text-slate-100"
         }`}
       >
@@ -477,7 +477,7 @@ function MobileMoreSlot({
             type="button"
             onClick={() => setOpen(false)}
             aria-label="Close menu"
-            className="absolute inset-0 bg-slate-900/40"
+            className="absolute inset-0 bg-black/40"
           />
           {/* Sheet */}
           <div

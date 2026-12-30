@@ -71,8 +71,8 @@ export default function InvoiceActions({
   const btn =
     "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm disabled:opacity-60";
   const neutral = `${btn} border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800`;
-  const primary = `${btn} border-transparent text-white bg-brand hover:bg-brand-hover`;
-  const danger = `${btn} border-rose-300 text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30`;
+  const primary = `${btn} border-transparent text-on-brand bg-brand hover:bg-brand-hover`;
+  const danger = `${btn} border-rose-300 text-rose-700 dark:text-rose-300 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40`;
 
   const spin = (key: string) =>
     pending && busy === key ? <Loader2 size={14} className="animate-spin" /> : null;

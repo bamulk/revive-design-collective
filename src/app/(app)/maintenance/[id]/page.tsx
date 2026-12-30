@@ -99,7 +99,7 @@ export default async function VehicleDetailPage({
                 className={`${input} w-40`}
               />
             </label>
-            <button className="bg-slate-900 text-white rounded-lg px-4 py-2 text-sm">
+            <button className="bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2 text-sm">
               Update
             </button>
           </form>
@@ -189,7 +189,7 @@ export default async function VehicleDetailPage({
             <input name="notes" placeholder="Optional notes" className={`${input} w-full`} />
           </label>
           <div className="col-span-2 sm:col-span-5">
-            <button className="bg-slate-900 text-white rounded-lg px-4 py-2 text-sm">
+            <button className="bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2 text-sm">
               Log service
             </button>
           </div>
@@ -253,7 +253,7 @@ export default async function VehicleDetailPage({
             placeholder="Describe the issue (e.g. brake light out, slow leak in left rear tire)…"
             className={`${input} w-full`}
           />
-          <button className="bg-slate-900 text-white rounded-lg px-4 py-2 text-sm">
+          <button className="bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2 text-sm">
             Report issue
           </button>
         </form>
@@ -330,7 +330,7 @@ export default async function VehicleDetailPage({
               </span>
               <textarea name="notes" rows={2} defaultValue={vehicle.notes ?? ""} className={`${input} w-full`} />
             </label>
-            <button className="bg-slate-900 text-white rounded-lg px-4 py-2 text-sm">
+            <button className="bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2 text-sm">
               Save
             </button>
           </form>

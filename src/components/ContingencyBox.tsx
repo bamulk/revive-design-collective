@@ -159,7 +159,7 @@ export default function ContingencyBox({
               void save(inputVal);
             }}
             disabled={pending || !inputVal}
-            className="inline-flex items-center gap-1.5 bg-slate-900 text-white dark:bg-white dark:text-slate-900 rounded-lg px-3 py-2 text-xs disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-3 py-2 text-xs disabled:opacity-60"
           >
             {pending ? (
               <>

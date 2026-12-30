@@ -161,7 +161,7 @@ export default function NavPushToggle({ publicKey }: Props) {
       : "Enable notifications";
   const tone =
     status === "on"
-      ? "text-[var(--brand)] hover:bg-amber-50"
+      ? "text-[var(--brand)] hover:bg-brand/10"
       : status === "denied"
       ? "text-slate-400 dark:text-slate-500 cursor-not-allowed"
       : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800";

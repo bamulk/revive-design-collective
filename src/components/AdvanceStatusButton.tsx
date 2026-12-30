@@ -96,11 +96,11 @@ export default function AdvanceStatusButton({
 
   // Pick a tint that hints at the next state.
   const palette: Record<string, string> = {
-    scheduled: "bg-amber-600 hover:bg-amber-700", // → Staged
-    staged: "bg-violet-600 hover:bg-violet-700", // → Destages
-    destaged: "bg-emerald-600 hover:bg-emerald-700", // → Completed
+    scheduled: "bg-orange-600 hover:bg-orange-700", // → Staged
+    staged: "bg-emerald-600 hover:bg-emerald-700", // → Destages
+    destaged: "bg-slate-600 hover:bg-slate-700", // → Completed
   };
-  const tint = palette[currentStatus] || "bg-slate-900 hover:bg-slate-800";
+  const tint = palette[currentStatus] || "bg-blue-600 hover:bg-blue-700";
 
   return (
     <div className="space-y-2">
@@ -131,7 +131,7 @@ export default function AdvanceStatusButton({
           date when moving to Destages). */}
       {dialogOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
           onClick={() => !pending && setDialogOpen(false)}
         >
           <div

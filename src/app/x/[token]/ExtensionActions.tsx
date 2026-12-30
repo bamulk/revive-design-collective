@@ -73,7 +73,7 @@ export default function ExtensionActions({
           type="button"
           onClick={onDestage}
           disabled={pending}
-          className="inline-flex items-center justify-center gap-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 disabled:opacity-60 text-white rounded-lg px-4 py-3 font-medium"
+          className="inline-flex items-center justify-center gap-2 bg-brand hover:bg-brand-hover disabled:opacity-60 text-on-brand rounded-lg px-4 py-3 font-medium"
         >
           {pending ? <Loader2 size={16} className="animate-spin" /> : null}
           Schedule destage

@@ -154,7 +154,7 @@ export default function CoSignersSection({
             <button
               type="submit"
               disabled={pending}
-              className="inline-flex items-center gap-1.5 bg-slate-900 text-white rounded px-3 py-2 text-sm hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 bg-brand text-on-brand rounded px-3 py-2 text-sm hover:bg-brand-hover disabled:opacity-50"
             >
               {pending ? (
                 <Loader2 size={14} className="animate-spin" />

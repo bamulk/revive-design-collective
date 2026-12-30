@@ -405,7 +405,7 @@ export default function StagePhotoUploader({
         {/* Photo / video library / multi-select */}
         <label
           htmlFor={libraryInputId}
-          className="text-sm bg-slate-900 text-white rounded-md px-3 py-2 cursor-pointer hover:bg-slate-800 inline-flex items-center gap-2"
+          className="text-sm bg-brand text-on-brand rounded-md px-3 py-2 cursor-pointer hover:bg-brand-hover inline-flex items-center gap-2"
         >
           <ImageIcon size={14} />
           {videoEnabled ? "Add photos or video" : "Add photos"}

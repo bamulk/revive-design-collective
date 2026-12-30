@@ -193,7 +193,7 @@ export default async function ClientDetailPage({
           {isAdmin && (
             <Link
               href={`/stages/new?client=${client.id}`}
-              className="text-sm bg-slate-900 text-white rounded px-3 py-1.5"
+              className="text-sm bg-brand hover:bg-brand-hover text-on-brand rounded px-3 py-1.5"
             >
               + New stage
             </Link>
@@ -208,7 +208,7 @@ export default async function ClientDetailPage({
             <h2 className="text-lg font-semibold">Invoices</h2>
             <Link
               href={`/invoices/new?client=${client.id}`}
-              className="text-sm bg-slate-900 text-white rounded px-3 py-1.5"
+              className="text-sm bg-brand hover:bg-brand-hover text-on-brand rounded px-3 py-1.5"
             >
               + New invoice
             </Link>

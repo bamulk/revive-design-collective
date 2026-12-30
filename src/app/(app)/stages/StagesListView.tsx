@@ -255,7 +255,7 @@ export default function StagesListView({
                 onClick={() => toggleStatus(s.key)}
                 className={`px-2.5 py-1 rounded-full text-xs font-medium border transition ${
                   active
-                    ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white"
+                    ? "bg-ink text-on-ink border-ink"
                     : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-800"
                 }`}
                 aria-pressed={active}
@@ -477,7 +477,7 @@ function Segmented({
                 i > 0 ? "border-l border-slate-200 dark:border-slate-700" : ""
               } ${
                 active
-                  ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
+                  ? "bg-ink text-on-ink"
                   : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
               }`}
               aria-pressed={active}

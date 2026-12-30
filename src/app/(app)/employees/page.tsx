@@ -76,7 +76,7 @@ export default async function EmployeesPage() {
             <option value="admin">Admin</option>
           </select>
         </label>
-        <button className="bg-slate-900 text-white rounded-lg px-4 py-2.5 w-full md:w-auto">Invite</button>
+        <button className="bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2.5 w-full md:w-auto">Invite</button>
       </form>
 
       {/*
@@ -215,7 +215,7 @@ export default async function EmployeesPage() {
                 <div className="sm:col-span-2 flex items-center justify-between gap-2 pt-1">
                   <button
                     type="submit"
-                    className="inline-flex items-center text-sm bg-slate-900 hover:bg-slate-800 text-white rounded-lg px-4 py-2"
+                    className="inline-flex items-center text-sm bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2"
                   >
                     Save
                   </button>

@@ -92,7 +92,7 @@ export default function SwitchSignerButton({
   const field =
     "w-full border border-slate-300 dark:border-slate-600 rounded-lg px-3 py-2 text-base bg-white dark:bg-slate-900";
   const go =
-    "inline-flex items-center gap-1 text-[11px] font-semibold text-white bg-slate-900 dark:bg-white dark:text-slate-900 px-2.5 py-1 rounded-full disabled:opacity-50";
+    "inline-flex items-center gap-1 text-[11px] font-semibold text-on-brand bg-brand hover:bg-brand-hover px-2.5 py-1 rounded-full disabled:opacity-50";
   const cancel =
     "text-[11px] font-medium text-slate-700 dark:text-slate-300 px-2 py-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-60";
 

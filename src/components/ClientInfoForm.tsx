@@ -107,7 +107,7 @@ export default function ClientInfoForm({
       <div className="md:col-span-2 flex flex-col sm:flex-row sm:items-center gap-3">
         <button
           disabled={status === "saving"}
-          className="bg-slate-900 text-white rounded-lg px-4 py-2.5 inline-flex items-center justify-center gap-2 disabled:opacity-70"
+          className="bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2.5 inline-flex items-center justify-center gap-2 disabled:opacity-70"
         >
           {status === "saving" ? (
             <>

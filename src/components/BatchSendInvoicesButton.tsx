@@ -143,7 +143,7 @@ export default function BatchSendInvoicesButton({
       <button
         type="button"
         onClick={run}
-        className="inline-flex items-center gap-1 text-[11px] font-semibold text-white bg-slate-900 dark:bg-white dark:text-slate-900 px-2 py-0.5 rounded-full"
+        className="inline-flex items-center gap-1 text-[11px] font-semibold text-on-brand bg-brand hover:bg-brand-hover px-2 py-0.5 rounded-full"
       >
         <Mail size={11} /> Send all
       </button>

@@ -170,7 +170,7 @@ export default function ManualExtensionForm({
         <button
           type="submit"
           disabled={pending}
-          className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md bg-slate-900 text-white hover:bg-slate-800 disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md bg-brand text-on-brand hover:bg-brand-hover disabled:opacity-60"
         >
           {pending && <Loader2 size={12} className="animate-spin" />}
           Save extension

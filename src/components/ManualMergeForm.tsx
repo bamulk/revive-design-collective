@@ -76,7 +76,7 @@ export default function ManualMergeForm({ options }: { options: Option[] }) {
           type="button"
           onClick={onMerge}
           disabled={pending || !keepId || !loserId}
-          className="inline-flex items-center gap-1.5 bg-slate-900 disabled:bg-slate-300 text-white text-sm rounded-lg px-3 py-2"
+          className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover disabled:bg-slate-300 text-on-brand text-sm rounded-lg px-3 py-2"
         >
           {pending ? (
             <>

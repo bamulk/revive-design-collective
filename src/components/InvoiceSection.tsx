@@ -168,7 +168,7 @@ export default function InvoiceSection({
             type="button"
             onClick={onGenerate}
             disabled={pending}
-            className="inline-flex items-center gap-1.5 text-sm bg-slate-900 text-white rounded-lg px-3 py-2 hover:bg-slate-800 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 text-sm bg-brand text-on-brand rounded-lg px-3 py-2 hover:bg-brand-hover disabled:opacity-60"
           >
             {busy === "gen" ? (
               <>
@@ -202,7 +202,7 @@ export default function InvoiceSection({
                 ? `Re-send the invoice to ${who}`
                 : `Email the invoice to ${who}`
             }
-            className="inline-flex items-center gap-1.5 text-sm bg-brand hover:bg-brand-hover text-white rounded-lg px-3 py-2 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 text-sm bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-3 py-2 disabled:opacity-60"
           >
             {busy === "send" ? (
               <>

@@ -207,7 +207,7 @@ export default function CalendarView({
             onClick={() => setView("month")}
             className={`inline-flex items-center gap-1 px-3 py-1.5 text-sm ${
               view === "month"
-                ? "bg-slate-900 text-white"
+                ? "bg-ink text-on-ink"
                 : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-900"
             }`}
           >
@@ -218,7 +218,7 @@ export default function CalendarView({
             onClick={() => setView("week")}
             className={`inline-flex items-center gap-1 px-3 py-1.5 text-sm border-l border-slate-200 dark:border-slate-700 ${
               view === "week"
-                ? "bg-slate-900 text-white"
+                ? "bg-ink text-on-ink"
                 : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-900"
             }`}
           >
@@ -286,7 +286,7 @@ function MonthGrid({
                 <span
                   className={`text-[11px] font-medium ${
                     isToday
-                      ? "bg-brand text-white rounded-full w-5 h-5 inline-flex items-center justify-center"
+                      ? "bg-brand text-on-brand rounded-full w-5 h-5 inline-flex items-center justify-center"
                       : isCurrentMonth
                       ? "text-slate-700 dark:text-slate-300"
                       : "text-slate-400 dark:text-slate-500"
@@ -335,7 +335,7 @@ function WeekList({
           <div
             key={iso}
             className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl overflow-hidden ${
-              isToday ? "ring-2 ring-amber-300" : ""
+              isToday ? "ring-2 ring-brand" : ""
             }`}
           >
             <div className="px-4 py-2 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
@@ -350,7 +350,7 @@ function WeekList({
                 {`${String(d.getUTCMonth() + 1).padStart(2, "0")}/${String(d.getUTCDate()).padStart(2, "0")}/${String(d.getUTCFullYear()).slice(-2)}`}
               </div>
               {isToday && (
-                <span className="text-xs bg-brand text-white px-2 py-0.5 rounded-full">
+                <span className="text-xs bg-brand text-on-brand px-2 py-0.5 rounded-full">
                   Today
                 </span>
               )}

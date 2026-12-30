@@ -35,8 +35,8 @@ export default function ClockButton({ clockedIn }: { clockedIn: boolean }) {
         type="button"
         onClick={tap}
         disabled={pending}
-        className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 font-medium text-white disabled:opacity-70 ${
-          clockedIn ? "bg-slate-900" : "bg-emerald-600 hover:bg-emerald-700"
+        className={`inline-flex items-center gap-2 rounded-lg px-5 py-2.5 font-medium disabled:opacity-70 ${
+          clockedIn ? "bg-brand text-on-brand hover:bg-brand-hover" : "bg-emerald-600 text-white hover:bg-emerald-700"
         }`}
       >
         {pending && <Loader2 size={14} className="animate-spin" />}

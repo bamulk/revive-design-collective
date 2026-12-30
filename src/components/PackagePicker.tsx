@@ -155,7 +155,7 @@ export default function PackagePicker({
             onClick={() => setCustomMode(false)}
             className={`px-3 py-1.5 transition ${
               !customMode
-                ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
+                ? "bg-ink text-on-ink"
                 : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             }`}
             aria-pressed={!customMode}
@@ -167,7 +167,7 @@ export default function PackagePicker({
             onClick={() => setCustomMode(true)}
             className={`px-3 py-1.5 transition border-l border-slate-200 dark:border-slate-700 ${
               customMode
-                ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
+                ? "bg-ink text-on-ink"
                 : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
             }`}
             aria-pressed={customMode}

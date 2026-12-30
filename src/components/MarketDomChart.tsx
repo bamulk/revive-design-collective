@@ -234,7 +234,7 @@ export default function MarketDomChart({
         {/* Tooltip */}
         {hover && (
           <div
-            className="pointer-events-none absolute -translate-x-1/2 -top-1 rounded-lg bg-slate-900 dark:bg-slate-800 text-white text-[11px] px-2.5 py-1.5 shadow-lg ring-1 ring-slate-700/50 whitespace-nowrap tabular-nums"
+            className="pointer-events-none absolute -translate-x-1/2 -top-1 rounded-lg bg-ink text-on-ink text-[11px] px-2.5 py-1.5 shadow-lg ring-1 ring-black/10 whitespace-nowrap tabular-nums"
             style={{ left: `${(x(hoverIdx!) / W) * 100}%` }}
           >
             <span className="font-semibold">{monthLabel(hover.month)}</span>

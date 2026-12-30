@@ -67,7 +67,7 @@ function withoutMoney(row: ActivityRow): ActivityRow {
 export function StageActivityFallback() {
   return (
     <div className="flex items-center gap-3 bg-white dark:bg-slate-900 border rounded-xl shadow-sm px-4 sm:px-5 py-3.5">
-      <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-amber-50 text-brand ring-1 ring-amber-100" />
+      <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-brand/10 text-brand ring-1 ring-brand/15" />
       <div className="h-4 w-24 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
     </div>
   );

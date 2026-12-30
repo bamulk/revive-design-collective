@@ -60,7 +60,7 @@ export default function NewAgreementButton({
             type="button"
             onClick={send}
             disabled={pending}
-            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm bg-brand text-white hover:bg-brand-hover disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm bg-brand text-on-brand hover:bg-brand-hover disabled:opacity-60"
           >
             {pending ? (
               <>

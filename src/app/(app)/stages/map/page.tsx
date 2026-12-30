@@ -95,15 +95,15 @@ export default async function StagesMapPage() {
       {/* Legend */}
       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-400 px-1">
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-full bg-blue-500 ring-2 ring-white shadow" />
+          <span className="w-3 h-3 rounded-full bg-blue-600 ring-2 ring-white dark:ring-slate-900 shadow" />
           Upcoming
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-full bg-orange-500 ring-2 ring-white shadow" />
+          <span className="w-3 h-3 rounded-full bg-orange-500 ring-2 ring-white dark:ring-slate-900 shadow" />
           Staged
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white shadow" />
+          <span className="w-3 h-3 rounded-full bg-emerald-600 ring-2 ring-white dark:ring-slate-900 shadow" />
           Destages
         </span>
         {warehouse && (

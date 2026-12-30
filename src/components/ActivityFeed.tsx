@@ -267,7 +267,7 @@ export default function ActivityFeed({
   const chip =
     "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ring-1 ring-inset transition";
   const chipOn =
-    "bg-slate-900 text-white ring-slate-900 dark:bg-white dark:text-slate-900 dark:ring-white";
+    "bg-ink text-on-ink ring-ink";
   const chipOff =
     "bg-white text-slate-600 ring-slate-200 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800";
 

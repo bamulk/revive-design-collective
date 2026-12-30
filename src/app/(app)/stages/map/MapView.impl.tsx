@@ -19,10 +19,10 @@ export type MapStage = {
 };
 
 const STATUS_COLORS: Record<string, string> = {
-  scheduled: "#3b82f6", // blue-500
-  staged: "#f97316", // orange-500
-  destaged: "#10b981", // emerald-500
-  completed: "#64748b", // slate-500
+  scheduled: "#3c688b", // blue-600
+  staged: "#b36c46", // orange-500
+  destaged: "#3e6f54", // emerald-600
+  completed: "#686358", // slate-500
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -54,7 +54,7 @@ function colorIcon(hex: string) {
 function warehouseIcon() {
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="36" height="44" viewBox="0 0 36 44">
-      <path fill="#7c8b76" stroke="white" stroke-width="2" d="M18 0C8 0 0 8 0 18c0 11 18 26 18 26s18-15 18-26C36 8 28 0 18 0z"/>
+      <path fill="#5f6e59" stroke="white" stroke-width="2" d="M18 0C8 0 0 8 0 18c0 11 18 26 18 26s18-15 18-26C36 8 28 0 18 0z"/>
       <text x="18" y="24" text-anchor="middle" font-size="16" fill="white">🏠</text>
     </svg>`;
   return L.divIcon({

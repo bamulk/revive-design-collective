@@ -1,39 +1,80 @@
 @import "tailwindcss";
 
+/* Revive Design Collective palette: Soft Minimal (greige & sage)
+   Ink        #2b2a26  selected states, toasts (dark: #eae6dd)
+   Brand      #5f6e59  deep sage, primary actions (dark: #a9b9a1)
+   Sage       #7c8b76  botanical accent, wordmark (dark: #9dae95)
+   Soft Sage  #a4b29b  light accent, fine rules
+   Greige     the slate scale below, warm neutrals for text, lines, surfaces
+   Off-white  #f4f3ef  page background (dark: #1a1a18)
+   Status hues (blue, orange, amber, emerald, rose, violet) are muted
+   versions of Tailwind's, the same in light and dark. */
 :root {
-  /* Revive Design Collective brand palette — Soft Minimal (greige & sage)
-     Ink        #232323  primary text / dark surfaces
-     Sage       #7C8B76  primary actions, botanical accent
-     Soft Sage  #A4B29B  light accent, fine rules
-     Greige     #B8B0A4  secondary / stone neutral
-     Off-white  #F4F3EF  light surfaces */
   --background: #f4f3ef;      /* soft off-white */
-  --foreground: #232323;      /* ink */
-  --brand: #7c8b76;           /* sage — primary action */
-  --brand-hover: #67765f;     /* deeper sage on hover */
-  --gold: #a4b29b;            /* soft sage — light accent / rules */
-  --deep-gold: #7c8b76;       /* == brand (legacy token name) */
+  --foreground: #232320;      /* ink text */
+  --brand: #5f6e59;           /* deep sage: primary action */
+  --brand-hover: #4c5947;     /* deeper sage on hover */
+  --on-brand: #ffffff;        /* text on brand fills */
+  --ink: #2b2a26;             /* selected pills, tabs, toasts */
+  --ink-hover: #403e38;
+  --on-ink: #ffffff;
+  --gold: #a4b29b;            /* soft sage: light accent / rules */
+  --deep-gold: #7c8b76;       /* sage (legacy token name) */
   --cream: #edebe4;           /* warm surface, a touch off background */
   --sage: #7c8b76;
   --charcoal: #232323;
-  --ring: rgba(124, 139, 118, 0.30);
+  --ring: rgba(95, 110, 89, 0.28);
 }
 
-/* iOS / macOS / Android system dark mode — automatically applied when
+/* iOS / macOS / Android system dark mode, applied automatically when
    the OS is in dark. No manual toggle. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #1b1d1a;      /* warm charcoal-green */
-    --foreground: #ece9e2;      /* warm cream text */
-    --brand: #9dae95;           /* brightened sage for dark surfaces */
-    --brand-hover: #b4c1ac;     /* lighter sage on hover */
+    --background: #1a1a18;      /* warm charcoal */
+    --foreground: #eeebe4;      /* warm cream text */
+    --brand: #a9b9a1;           /* light sage for dark surfaces */
+    --brand-hover: #bccab5;
+    --on-brand: #1a1f18;
+    --ink: #eae6dd;
+    --ink-hover: #ffffff;
+    --on-ink: #1f1f1c;
     --gold: #b8c4b0;
     --deep-gold: #9dae95;
     --cream: #ece9e2;
     --sage: #9dae95;
     --charcoal: #232323;
-    --ring: rgba(157, 174, 149, 0.35);
+    --ring: rgba(169, 185, 161, 0.28);
+    --color-slate-50: #f6f4ef; --color-slate-100: #eeebe4; --color-slate-200: #dedad0; --color-slate-300: #cbc6bb; --color-slate-400: #aaa497; --color-slate-500: #979184; --color-slate-600: #5a574f; --color-slate-700: #403e38; --color-slate-800: #302f2b; --color-slate-900: #252521; --color-slate-950: #1a1a18;
   }
+}
+
+@theme {
+  /* Neutral: warm greige in place of Tailwind's blue-grey slate */
+  --color-slate-50: #f9f8f5; --color-slate-100: #f2f0eb; --color-slate-200: #e5e2da; --color-slate-300: #d1cdc2; --color-slate-400: #756f62; --color-slate-500: #686358; --color-slate-600: #524e45; --color-slate-700: #3f3c35; --color-slate-800: #2e2c27; --color-slate-900: #232320; --color-slate-950: #191917;
+  /* Status hues, soft and muted (same in light and dark) */
+  --color-blue-50: #f1f7fd; --color-blue-100: #e3effa; --color-blue-200: #c9dff3; --color-blue-300: #a9cae7; --color-blue-400: #7faacf; --color-blue-500: #5985aa; --color-blue-600: #3c688b; --color-blue-700: #2d5373; --color-blue-800: #22415b; --color-blue-900: #1a3145; --color-blue-950: #10202d;
+  --color-orange-50: #fff4ef; --color-orange-100: #fee9de; --color-orange-200: #f9d3bf; --color-orange-300: #efb89b; --color-orange-400: #d8916d; --color-orange-500: #b36c46; --color-orange-600: #924e28; --color-orange-700: #793d1a; --color-orange-800: #602f12; --color-orange-900: #49240e; --color-orange-950: #301608;
+  --color-amber-50: #fbf6ed; --color-amber-100: #f6ecdb; --color-amber-200: #ebd9ba; --color-amber-300: #dcc293; --color-amber-400: #c19f61; --color-amber-500: #9c7a37; --color-amber-600: #7e5d14; --color-amber-700: #674a03; --color-amber-800: #523a02; --color-amber-900: #3e2c04; --color-amber-950: #281c04;
+  --color-emerald-50: #f2f8f4; --color-emerald-100: #e4f1e9; --color-emerald-200: #cae3d3; --color-emerald-300: #abd0b9; --color-emerald-400: #81b295; --color-emerald-500: #5b8d70; --color-emerald-600: #3e6f54; --color-emerald-700: #2e5b42; --color-emerald-800: #234733; --color-emerald-900: #1b3627; --color-emerald-950: #102318;
+  --color-rose-50: #fff2f2; --color-rose-100: #ffe5e5; --color-rose-200: #ffcccc; --color-rose-300: #fdadaf; --color-rose-400: #e78387; --color-rose-500: #c15c62; --color-rose-600: #a03e46; --color-rose-700: #852e36; --color-rose-800: #6a2329; --color-rose-900: #501a1f; --color-rose-950: #351013;
+  --color-violet-50: #faf4fa; --color-violet-100: #f5e9f5; --color-violet-200: #e9d4e9; --color-violet-300: #d8bad9; --color-violet-400: #bc96bd; --color-violet-500: #977199; --color-violet-600: #79547b; --color-violet-700: #634265; --color-violet-800: #4e334f; --color-violet-900: #3b273c; --color-violet-950: #261827;
+  /* Aliases so every hue in use stays on the same muted family */
+  --color-red-50: #fff2f2; --color-red-100: #ffe5e5; --color-red-200: #ffcccc; --color-red-300: #fdadaf; --color-red-400: #e78387; --color-red-500: #c15c62; --color-red-600: #a03e46; --color-red-700: #852e36; --color-red-800: #6a2329; --color-red-900: #501a1f; --color-red-950: #351013;
+  --color-purple-50: #faf4fa; --color-purple-100: #f5e9f5; --color-purple-200: #e9d4e9; --color-purple-300: #d8bad9; --color-purple-400: #bc96bd; --color-purple-500: #977199; --color-purple-600: #79547b; --color-purple-700: #634265; --color-purple-800: #4e334f; --color-purple-900: #3b273c; --color-purple-950: #261827;
+  --color-indigo-50: #faf4fa; --color-indigo-100: #f5e9f5; --color-indigo-200: #e9d4e9; --color-indigo-300: #d8bad9; --color-indigo-400: #bc96bd; --color-indigo-500: #977199; --color-indigo-600: #79547b; --color-indigo-700: #634265; --color-indigo-800: #4e334f; --color-indigo-900: #3b273c; --color-indigo-950: #261827;
+  --color-sky-50: #f1f7fd; --color-sky-100: #e3effa; --color-sky-200: #c9dff3; --color-sky-300: #a9cae7; --color-sky-400: #7faacf; --color-sky-500: #5985aa; --color-sky-600: #3c688b; --color-sky-700: #2d5373; --color-sky-800: #22415b; --color-sky-900: #1a3145; --color-sky-950: #10202d;
+  --color-teal-50: #f2f8f4; --color-teal-100: #e4f1e9; --color-teal-200: #cae3d3; --color-teal-300: #abd0b9; --color-teal-400: #81b295; --color-teal-500: #5b8d70; --color-teal-600: #3e6f54; --color-teal-700: #2e5b42; --color-teal-800: #234733; --color-teal-900: #1b3627; --color-teal-950: #102318;
+  --color-yellow-50: #fbf6ed; --color-yellow-100: #f6ecdb; --color-yellow-200: #ebd9ba; --color-yellow-300: #dcc293; --color-yellow-400: #c19f61; --color-yellow-500: #9c7a37; --color-yellow-600: #7e5d14; --color-yellow-700: #674a03; --color-yellow-800: #523a02; --color-yellow-900: #3e2c04; --color-yellow-950: #281c04;
+
+  /* Soft, warm shadows */
+  --shadow-sm: 0 1px 2px rgb(50 45 35 / 0.05), 0 1px 1px rgb(50 45 35 / 0.03);
+  --shadow: 0 1px 3px rgb(50 45 35 / 0.07), 0 1px 2px rgb(50 45 35 / 0.04);
+  --shadow-md: 0 4px 10px -2px rgb(50 45 35 / 0.08), 0 2px 4px -2px rgb(50 45 35 / 0.05);
+  --shadow-lg: 0 12px 24px -6px rgb(50 45 35 / 0.12), 0 4px 8px -4px rgb(50 45 35 / 0.06);
+  --shadow-xl: 0 20px 40px -10px rgb(50 45 35 / 0.16), 0 8px 14px -8px rgb(50 45 35 / 0.08);
+
+  /* plain `rounded` */
+  --radius: 0.375rem;
 }
 
 @theme inline {
@@ -41,6 +82,10 @@
   --color-foreground: var(--foreground);
   --color-brand: var(--brand);
   --color-brand-hover: var(--brand-hover);
+  --color-on-brand: var(--on-brand);
+  --color-ink: var(--ink);
+  --color-ink-hover: var(--ink-hover);
+  --color-on-ink: var(--on-ink);
   --color-gold: var(--gold);
   --color-deep-gold: var(--deep-gold);
   --color-cream: var(--cream);
@@ -50,56 +95,106 @@
   --font-display: var(--font-display), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+@layer base {
+  /* Tailwind v4 borders with no color class use the text color; give
+     them a soft warm line instead. */
+  *, ::before, ::after, ::backdrop, ::file-selector-button {
+    border-color: var(--color-slate-200);
+  }
+  @media (prefers-color-scheme: dark) {
+    *, ::before, ::after, ::backdrop, ::file-selector-button {
+      border-color: var(--color-slate-700);
+    }
+  }
+
+  /* Smooth the things people touch. In the base layer so utilities
+     such as transition-transform still win. */
+  a, button, input, select, textarea, summary, label, [role="button"], [role="menuitem"] {
+    transition-property: background-color, border-color, color, box-shadow, transform, opacity;
+    transition-duration: 150ms;
+    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  a:focus-visible, button:focus-visible, summary:focus-visible, [role="button"]:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    transition-duration: 0.01ms !important;
+  }
+}
+
 /* Headings use the Cormorant Garamond display serif for an editorial,
-   minimalist-luxury feel. Body copy stays on Inter (--font-sans). */
+   minimalist-luxury feel. Body copy stays on Inter (--font-sans).
+   font-size-adjust lets Cormorant's small x-height read at its size. */
 h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-display);
   letter-spacing: 0.01em;
+  font-variant-numeric: lining-nums;
+  font-size-adjust: 0.45;
 }
 
-body {
-  background:
-    radial-gradient(1200px 600px at 10% -10%, rgba(124, 139, 118, 0.09), transparent 60%),
-    radial-gradient(900px 500px at 100% 0%, rgba(184, 176, 164, 0.10), transparent 60%),
-    var(--background);
-  color: var(--foreground);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+/* Small uppercase labels set as headings read better in the sans. */
+h1.uppercase, h2.uppercase, h3.uppercase, h4.uppercase, h5.uppercase, h6.uppercase {
+  font-family: var(--font-sans);
+  font-size-adjust: none;
+  letter-spacing: 0.04em;
+}
+
+table {
+  font-variant-numeric: tabular-nums;
+}
+
+html {
+  accent-color: var(--brand);
+  caret-color: var(--brand);
+  scrollbar-color: var(--color-slate-300) transparent;
 }
 
 @media (prefers-color-scheme: dark) {
-  body {
-    background:
-      radial-gradient(1200px 600px at 10% -10%, rgba(157, 174, 149, 0.10), transparent 60%),
-      radial-gradient(900px 500px at 100% 0%, rgba(184, 176, 164, 0.07), transparent 60%),
-      var(--background);
+  html {
+    scrollbar-color: var(--color-slate-600) transparent;
   }
+}
+
+::selection {
+  background-color: color-mix(in srgb, var(--brand) 24%, transparent);
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
 /* Stronger placeholders for legibility */
 input::placeholder,
 textarea::placeholder {
-  color: #94a3b8;
+  color: #756f62;
 }
 
 @media (prefers-color-scheme: dark) {
   input::placeholder,
   textarea::placeholder {
-    color: #64748b;
+    color: #979184;
   }
 }
 
 /* Form controls */
 input, select, textarea {
   background-color: #ffffff;
-  color: #0f172a;
-  border-color: #e2e8f0;
+  color: var(--color-slate-900);
+  border-color: var(--color-slate-300);
 }
 
 @media (prefers-color-scheme: dark) {
   input, select, textarea {
-    background-color: #1e293b;
-    color: #f1f5f9;
-    border-color: #334155;
+    background-color: var(--color-slate-800);
+    color: var(--color-slate-100);
+    border-color: var(--color-slate-600);
   }
   /* native date pickers use this filter to invert the icon */
   input[type="date"],
@@ -113,11 +208,4 @@ input:focus, select:focus, textarea:focus {
   outline: none;
   box-shadow: 0 0 0 3px var(--ring);
   border-color: var(--brand);
-}
-
-/* Smooth everything */
-* {
-  transition-property: background-color, border-color, color, box-shadow, transform, opacity;
-  transition-duration: 150ms;
-  transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 }

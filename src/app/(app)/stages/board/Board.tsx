@@ -30,10 +30,10 @@ export type BoardStage = {
 };
 
 const COLUMNS: { key: string; label: string; accent: string }[] = [
-  { key: "scheduled", label: "Upcoming", accent: "bg-blue-50 border-blue-200" },
-  { key: "staged", label: "Staged", accent: "bg-amber-50 border-amber-200" },
-  { key: "destaged", label: "Destages", accent: "bg-violet-50 border-violet-200" },
-  { key: "completed", label: "Completed", accent: "bg-emerald-50 border-emerald-200" },
+  { key: "scheduled", label: "Upcoming", accent: "bg-blue-50 border-blue-200 dark:bg-blue-950/40 dark:border-blue-900/60" },
+  { key: "staged", label: "Staged", accent: "bg-orange-50 border-orange-200 dark:bg-orange-950/40 dark:border-orange-900/60" },
+  { key: "destaged", label: "Destages", accent: "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-900/60" },
+  { key: "completed", label: "Completed", accent: "bg-slate-100 border-slate-200 dark:bg-slate-800/50 dark:border-slate-700" },
 ];
 
 export default function Board({ initialStages }: { initialStages: BoardStage[] }) {
@@ -210,7 +210,7 @@ function Column({
     <div
       ref={setNodeRef}
       className={`rounded-xl border ${accent} ${
-        isOver ? "ring-2 ring-slate-900/30" : ""
+        isOver ? "ring-2 ring-slate-900/30 dark:ring-slate-100/30" : ""
       } flex flex-col h-[70vh] sm:h-[calc(100svh-14rem)] max-h-[calc(100svh-10rem)]`}
     >
       {/* Sticky-ish header — stays put as cards scroll past it. */}
@@ -287,7 +287,7 @@ function Card({ stage, dragging = false }: { stage: BoardStage; dragging?: boole
             </div>
             <div className="h-1 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
               <div
-                className="h-full bg-gradient-to-r from-gold to-brand"
+                className="h-full bg-brand"
                 style={{
                   width: `${(stage.tasks_done / stage.tasks_total) * 100}%`,
                 }}

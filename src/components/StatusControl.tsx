@@ -118,7 +118,7 @@ export default function StatusControl({
       {/* Confirm prompt — explains the change before it's written. */}
       {confirmStatus && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
           onClick={() => !pending && setConfirmStatus(null)}
         >
           <div
@@ -167,7 +167,7 @@ export default function StatusControl({
                 type="button"
                 onClick={confirm}
                 disabled={pending}
-                className="inline-flex items-center gap-1.5 bg-slate-900 text-white rounded-lg px-3 py-2 text-sm disabled:opacity-60 dark:bg-white dark:text-slate-900"
+                className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-3 py-2 text-sm disabled:opacity-60"
               >
                 {pending ? (
                   <>

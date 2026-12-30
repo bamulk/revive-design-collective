@@ -221,7 +221,7 @@ export default function EstimateShareLink({
                 : "Send a branded estimate email"
               : "No email on file for this client"
           }
-          className="inline-flex items-center gap-1.5 text-sm bg-brand text-white rounded-lg px-3 py-2 hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed"
+          className="inline-flex items-center gap-1.5 text-sm bg-brand text-on-brand rounded-lg px-3 py-2 hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {busy === "send" ? (
             <>

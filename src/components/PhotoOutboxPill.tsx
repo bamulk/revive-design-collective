@@ -210,7 +210,7 @@ export default function PhotoOutboxPill() {
       className={`fixed left-1/2 -translate-x-1/2 z-[1250] flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium shadow-lg ${
         failed > 0 && !draining
           ? "bg-rose-700 text-white"
-          : "bg-slate-900 text-white dark:bg-white dark:text-slate-900"
+          : "bg-ink text-on-ink"
       }`}
       style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 5.5rem)" }}
     >

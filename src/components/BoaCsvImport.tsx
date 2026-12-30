@@ -49,7 +49,7 @@ export default function BoaCsvImport() {
         <button
           type="submit"
           disabled={pending || csv.length < 20}
-          className="inline-flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white rounded-lg px-4 py-2 text-sm"
+          className="inline-flex items-center gap-1.5 bg-brand hover:bg-brand-hover disabled:opacity-60 text-on-brand rounded-lg px-4 py-2 text-sm"
         >
           {pending ? (
             <>

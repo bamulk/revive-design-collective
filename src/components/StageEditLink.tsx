@@ -28,7 +28,7 @@ export function StageEditLink({ stageId }: { stageId: string }) {
         startTransition(() => router.push(href, { scroll: false }))
       }
       disabled={pending}
-      className="inline-flex items-center gap-1.5 bg-slate-900 text-white rounded-lg px-3 py-2 text-sm hover:bg-slate-800 disabled:opacity-80 disabled:cursor-progress"
+      className="inline-flex items-center gap-1.5 bg-brand text-on-brand rounded-lg px-3 py-2 text-sm hover:bg-brand-hover disabled:opacity-80 disabled:cursor-progress"
     >
       {pending ? (
         <Loader2 size={14} className="animate-spin" />

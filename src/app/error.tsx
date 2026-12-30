@@ -23,7 +23,7 @@ export default function RootError({
       <button
         type="button"
         onClick={() => unstable_retry()}
-        className="inline-flex items-center justify-center bg-slate-900 text-white rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-slate-800"
+        className="inline-flex items-center justify-center bg-brand text-on-brand rounded-lg px-4 py-2.5 text-sm font-medium hover:bg-brand-hover"
       >
         Try again
       </button>

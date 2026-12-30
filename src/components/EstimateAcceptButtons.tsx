@@ -96,7 +96,7 @@ export default function EstimateAcceptButtons({ token }: { token: string }) {
             type="button"
             onClick={() => run("decline")}
             disabled={pending}
-            className="inline-flex items-center justify-center gap-1.5 bg-slate-900 dark:bg-white text-white dark:text-slate-900 rounded-lg px-4 py-2.5 text-sm font-medium disabled:opacity-60"
+            className="inline-flex items-center justify-center gap-1.5 bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2.5 text-sm font-medium disabled:opacity-60"
           >
             {busy === "decline" ? (
               <>

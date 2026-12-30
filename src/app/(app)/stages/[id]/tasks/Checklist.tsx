@@ -118,7 +118,7 @@ export default function Checklist({
           </div>
           <div className="h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
             <div
-              className="h-full bg-gradient-to-r from-gold to-brand rounded-full"
+              className="h-full bg-brand rounded-full"
               style={{ width: `${pct}%` }}
             />
           </div>
@@ -140,7 +140,7 @@ export default function Checklist({
               <span
                 className={`w-6 h-6 rounded border inline-flex items-center justify-center transition ${
                   t.is_done
-                    ? "bg-brand border-brand text-white"
+                    ? "bg-brand border-brand text-on-brand"
                     : "bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-600"
                 }`}
               >
@@ -188,7 +188,7 @@ export default function Checklist({
         <button
           type="submit"
           disabled={!newTitle.trim() || isPending}
-          className="inline-flex items-center gap-1 text-sm bg-slate-900 text-white rounded-lg px-4 py-2.5 disabled:opacity-40"
+          className="inline-flex items-center gap-1 text-sm bg-brand text-on-brand rounded-lg px-4 py-2.5 disabled:opacity-40"
         >
           <Plus size={14} /> Add
         </button>

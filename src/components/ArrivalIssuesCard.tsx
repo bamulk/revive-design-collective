@@ -282,7 +282,7 @@ function FeeRowItem({
               type="button"
               onClick={() => setArmed(true)}
               disabled={pending}
-              className="inline-flex items-center gap-1 text-xs bg-slate-900 text-white dark:bg-white dark:text-slate-900 rounded-lg px-2.5 py-1 disabled:opacity-60"
+              className="inline-flex items-center gap-1 text-xs bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-2.5 py-1 disabled:opacity-60"
             >
               <Mail size={12} /> Approve &amp; email client
             </button>
@@ -313,7 +313,7 @@ function FeeRowItem({
               type="button"
               onClick={() => run(() => approveFeeInvoiceAction(fee.id))}
               disabled={pending}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-white bg-slate-900 dark:bg-white dark:text-slate-900 px-2 py-0.5 rounded-full disabled:opacity-60"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-on-brand bg-brand hover:bg-brand-hover px-2 py-0.5 rounded-full disabled:opacity-60"
             >
               {pending ? (
                 <Loader2 size={11} className="animate-spin" />

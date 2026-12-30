@@ -105,7 +105,7 @@ export default function ResendExtensionButton({
         type="button"
         onClick={send}
         disabled={pending}
-        className="inline-flex items-center gap-1 text-[11px] font-semibold text-white bg-slate-900 dark:bg-white dark:text-slate-900 px-2 py-0.5 rounded-full disabled:opacity-60"
+        className="inline-flex items-center gap-1 text-[11px] font-semibold text-on-brand bg-brand hover:bg-brand-hover px-2 py-0.5 rounded-full disabled:opacity-60"
       >
         {pending ? (
           <>

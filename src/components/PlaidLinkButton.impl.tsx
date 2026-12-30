@@ -62,7 +62,7 @@ export default function PlaidLinkButton() {
         type="button"
         onClick={() => open()}
         disabled={!ready || !linkToken || busy}
-        className="inline-flex items-center gap-1.5 bg-slate-900 text-white rounded-lg px-4 py-2.5 text-sm hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="inline-flex items-center gap-1.5 bg-brand text-on-brand rounded-lg px-4 py-2.5 text-sm hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed"
       >
         {busy || !linkToken ? (
           <Loader2 size={14} className="animate-spin" />

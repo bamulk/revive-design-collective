@@ -107,7 +107,7 @@ export default function PasskeyManager() {
             type="button"
             onClick={() => void addPasskey()}
             disabled={busy}
-            className="inline-flex items-center gap-1.5 text-xs bg-slate-900 text-white dark:bg-white dark:text-slate-900 rounded-lg px-3 py-1.5 disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 text-xs bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-3 py-1.5 disabled:opacity-60"
           >
             {busy ? (
               <Loader2 size={12} className="animate-spin" />

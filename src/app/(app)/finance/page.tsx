@@ -1007,7 +1007,7 @@ export default async function FinancePage() {
           />
           <button
             type="submit"
-            className="sm:col-span-1 bg-slate-900 text-white rounded px-3 py-2 text-sm hover:bg-slate-800"
+            className="sm:col-span-1 bg-brand text-on-brand rounded px-3 py-2 text-sm hover:bg-brand-hover"
           >
             Add
           </button>
@@ -1145,7 +1145,6 @@ function Stat({
 function KpiTile({
   label,
   value,
-  tone,
   subline,
 }: {
   label: string;
@@ -1156,17 +1155,8 @@ function KpiTile({
    *  Outstanding. */
   subline?: string;
 }) {
-  const bg =
-    tone === "emerald"
-      ? "from-emerald-500 to-teal-600"
-      : tone === "amber"
-        ? "from-amber-400 to-amber-600"
-        : "from-rose-500 to-rose-700";
   return (
     <div className="relative overflow-hidden rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-sm p-5">
-      <div
-        className={`absolute -top-8 -right-8 w-28 h-28 rounded-full bg-gradient-to-br ${bg} opacity-15 blur-xl`}
-      />
       <div className="relative">
         <div className="text-xs uppercase tracking-wide text-slate-600 dark:text-slate-400">
           {label}

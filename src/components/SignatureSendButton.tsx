@@ -40,7 +40,7 @@ export default function SignatureSendButton({
         className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm ${
           alreadySent
             ? "border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-900"
-            : "bg-slate-900 text-white hover:bg-slate-800"
+            : "bg-brand text-on-brand hover:bg-brand-hover"
         } disabled:opacity-60`}
       >
         {pending ? (

@@ -23,7 +23,7 @@ export const FormPendingContext = createContext(false);
 export default function SubmitButton({
   children,
   pendingLabel,
-  className = "bg-slate-900 text-white rounded-lg px-4 py-2.5 w-full sm:w-auto disabled:opacity-70 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2",
+  className = "bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2.5 w-full sm:w-auto disabled:opacity-70 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2",
 }: {
   children: React.ReactNode;
   /** Text shown next to the spinner while the form is submitting. */

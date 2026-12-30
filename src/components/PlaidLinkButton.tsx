@@ -19,7 +19,7 @@ const PlaidLinkButton = dynamic(() => import("./PlaidLinkButton.impl"), {
     <button
       type="button"
       disabled
-      className="inline-flex items-center gap-1.5 bg-slate-900 text-white rounded-lg px-4 py-2.5 text-sm opacity-60 cursor-progress"
+      className="inline-flex items-center gap-1.5 bg-brand text-on-brand rounded-lg px-4 py-2.5 text-sm opacity-60 cursor-progress"
     >
       <Link2 size={14} /> Connect a bank
     </button>

@@ -132,7 +132,7 @@ export default function TimeEntryEditor({
       <div className="flex items-center gap-2">
         <button
           disabled={saving}
-          className="bg-slate-900 text-white rounded-lg px-4 py-2 text-sm disabled:opacity-70"
+          className="bg-brand hover:bg-brand-hover text-on-brand rounded-lg px-4 py-2 text-sm disabled:opacity-70"
         >
           {saving ? "Saving…" : isEdit ? "Save" : "Add entry"}
         </button>

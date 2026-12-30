@@ -20,8 +20,8 @@ export type TodayMapPin = {
 };
 
 const KIND_COLORS = {
-  stage: "#3b82f6", // blue-500 — matches the Stage tag elsewhere
-  destage: "#f97316", // orange-500 — matches the Destage tag
+  stage: "#3c688b", // blue-600 — matches the Stage tag elsewhere
+  destage: "#b36c46", // orange-500 — matches the Destage tag
 };
 
 type FilterKey = "all" | TeamKey;
@@ -51,7 +51,7 @@ function colorIcon(hex: string) {
 function warehouseIcon() {
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg" width="28" height="36" viewBox="0 0 36 44">
-      <path fill="#7c8b76" stroke="white" stroke-width="2" d="M18 0C8 0 0 8 0 18c0 11 18 26 18 26s18-15 18-26C36 8 28 0 18 0z"/>
+      <path fill="#5f6e59" stroke="white" stroke-width="2" d="M18 0C8 0 0 8 0 18c0 11 18 26 18 26s18-15 18-26C36 8 28 0 18 0z"/>
       <text x="18" y="24" text-anchor="middle" font-size="14" fill="white">🏠</text>
     </svg>`;
   return L.divIcon({
@@ -170,7 +170,7 @@ export default function TodayMap({
               onClick={() => setFilter(f.key)}
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition border ${
                 active
-                  ? "bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white"
+                  ? "bg-ink text-on-ink border-ink"
                   : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50 dark:bg-slate-900 dark:text-slate-300 dark:border-slate-700 dark:hover:bg-slate-800"
               }`}
               aria-pressed={active}
