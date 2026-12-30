@@ -260,7 +260,7 @@ export default function NavBar({
                   className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md ${
                     active
                       ? "bg-brand/12 text-brand-hover"
-                      : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:text-slate-100"
+                      : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
                   }`}
                 >
                   <Icon size={14} />
@@ -321,7 +321,7 @@ export default function NavBar({
                   className={`flex flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-medium ${
                     active
                       ? "text-brand"
-                      : "text-slate-600 dark:text-slate-400 active:text-slate-900 dark:text-slate-100"
+                      : "text-slate-600 dark:text-slate-400 active:text-slate-900 dark:active:text-slate-100"
                   }`}
                 >
                   <span
@@ -394,7 +394,7 @@ function MoreMenu({
         className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-sm ${
           active
             ? "bg-brand/12 text-brand-hover"
-            : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:text-slate-100"
+            : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100"
         }`}
       >
         <Menu size={14} />
@@ -457,7 +457,7 @@ function MobileMoreSlot({
         type="button"
         onClick={() => setOpen(true)}
         className={`flex flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-medium w-full ${
-          active ? "text-brand" : "text-slate-600 dark:text-slate-400 active:text-slate-900 dark:text-slate-100"
+          active ? "text-brand" : "text-slate-600 dark:text-slate-400 active:text-slate-900 dark:active:text-slate-100"
         }`}
       >
         <span
@@ -510,7 +510,7 @@ function MobileMoreSlot({
                       className={`flex items-center gap-3 px-5 py-3 text-base ${
                         isActive
                           ? "bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-medium"
-                          : "text-slate-800 dark:text-slate-200 active:bg-slate-50 dark:bg-slate-900"
+                          : "text-slate-800 dark:text-slate-200 active:bg-slate-50 dark:active:bg-slate-800"
                       }`}
                     >
                       <Icon size={18} />

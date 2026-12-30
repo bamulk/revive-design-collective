@@ -59,9 +59,9 @@ export default function CollapsibleSection({
         className="
           flex items-center justify-between gap-3
           cursor-pointer select-none
-          bg-white dark:bg-slate-900 border rounded-xl shadow-sm
+          bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-sm
           px-4 sm:px-5 py-3.5
-          hover:border-slate-300 dark:border-slate-600 hover:shadow
+          hover:border-slate-300 dark:hover:border-slate-600 hover:shadow
           group-open:rounded-b-none group-open:border-b-0
           transition
         "

@@ -136,7 +136,7 @@ function Picker({
           <button
             type="button"
             onClick={() => setSelectedId("")}
-            className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:text-slate-100"
+            className="text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100"
           >
             Change
           </button>

@@ -286,8 +286,8 @@ function PackageMode({
                 onClick={() => setPackageKey(p.key)}
                 className={`text-left rounded-lg border p-3 transition ${
                   active
-                    ? "border-brand ring-2 ring-amber-100 bg-amber-50/40"
-                    : "border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
+                    ? "border-brand ring-2 ring-brand/15 bg-brand/5"
+                    : "border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 bg-white dark:bg-slate-900"
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">

@@ -45,7 +45,7 @@ async function removeThisDevicePush(): Promise<void> {
 
 export default function SignOutButton({
   redirectTo = "/login",
-  className = "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:text-slate-100 underline",
+  className = "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 underline",
   children,
 }: {
   redirectTo?: string;
