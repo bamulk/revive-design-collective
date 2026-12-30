@@ -20,7 +20,7 @@ export type MapStage = {
 
 const STATUS_COLORS: Record<string, string> = {
   scheduled: "#3c688b", // blue-600
-  staged: "#b36c46", // orange-500
+  staged: "#af7033", // orange-500
   destaged: "#3e6f54", // emerald-600
   completed: "#686358", // slate-500
 };

@@ -21,7 +21,7 @@ export type TodayMapPin = {
 
 const KIND_COLORS = {
   stage: "#3c688b", // blue-600 — matches the Stage tag elsewhere
-  destage: "#b36c46", // orange-500 — matches the Destage tag
+  destage: "#af7033", // orange-500 — matches the Destage tag
 };
 
 type FilterKey = "all" | TeamKey;
