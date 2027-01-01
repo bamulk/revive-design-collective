@@ -39,7 +39,7 @@ import { stageRecipient } from "@/lib/stage-recipient";
 import { stageCoSigners } from "@/lib/co-signers";
 import { isCardPaymentsOn } from "@/lib/stripe";
 import { payUrlFor } from "@/lib/pay-url";
-import { cardCharge, cardTooSmall, usdCents } from "@/lib/card-charge";
+import { CARD_FEE_PERCENT, cardCharge, cardTooSmall, usdCents } from "@/lib/card-charge";
 
 const FIRST_REMINDER_DAYS = 5;
 const REPEAT_REMINDER_DAYS = 3;
@@ -163,7 +163,7 @@ function digestEmail(opts: {
     })
     .join("\n");
   const payLine = anyOnline
-    ? "Pay by card online (a 3% convenience fee is added), or by check, cash or Zelle. Details are on each invoice."
+    ? `Pay by card online (a ${CARD_FEE_PERCENT}% convenience fee is added), or by check, cash or Zelle. Details are on each invoice.`
     : "Payment by check / cash / Zelle — details on each invoice.";
   const text =
     `Hi ${greeting},\n\n${intro}\n\n${textItems}\n\n` +
@@ -185,7 +185,7 @@ function digestEmail(opts: {
         <a href="${escapeHtml(i.payLink)}" style="display:inline-block; margin-left:6px; padding:8px 15px; border:1px solid #7c8b76; border-radius:8px; color:#4f5d4a; font-weight:600; text-decoration:none; font-size:14px;">Pay online</a>
         <div style="margin-top:8px; font-size:13px; color:#64748b;">By card: ${escapeHtml(
           usdCents(Math.round(i.onlineTotal * 100)),
-        )} (a 3% convenience fee is added)</div>`
+        )} (a ${CARD_FEE_PERCENT}% convenience fee is added)</div>`
             : ""
         }
       </div>`,
@@ -200,7 +200,7 @@ function digestEmail(opts: {
       <p style="color:#475569; font-size: 14px;">
         ${
           anyOnline
-            ? "Pay by card online (a 3% convenience fee is added), or by check, cash or Zelle. Details are on each invoice."
+            ? `Pay by card online (a ${CARD_FEE_PERCENT}% convenience fee is added), or by check, cash or Zelle. Details are on each invoice.`
             : "Payable by check / cash / Zelle — details on each invoice."
         }
       </p>

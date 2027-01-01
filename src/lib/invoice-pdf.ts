@@ -69,8 +69,8 @@ export type InvoiceInput = {
   terms?: string[];
   /**
    * The invoice's pay page, when card payments are on and something is
-   * owed. Printed near the payment terms as "Pay by card online" with the
-   * link (clickable) and the card fee. No amount: the balance can change
+   * owed. Printed near the payment terms as "Pay by card online (a 3%
+   * convenience fee is added)" over the link (clickable). No amount: the balance can change
    * after the PDF is made.
    */
   payOnline?: { url: string; feePercent: number } | null;
@@ -464,8 +464,11 @@ export async function generateInvoicePdf(
     const url = input.payOnline.url;
     const urlSize = 10;
     const urlLines = wrapUrl(url, font, urlSize, width);
-    breakIfNeeded(14 + urlLines.length * 13 + 14 + 6);
-    drawText("Pay by card online", { size: 9, font: bold, color: muted });
+    breakIfNeeded(14 + urlLines.length * 13 + 6);
+    drawText(
+      `Pay by card online (a ${input.payOnline.feePercent}% convenience fee is added)`,
+      { size: 9, font: bold, color: muted },
+    );
     y -= 14;
     for (const line of urlLines) {
       drawText(line, { size: urlSize, color: brand });
@@ -479,11 +482,7 @@ export async function generateInvoicePdf(
       addLink(page, url, margin, y - 3, margin + w, y + urlSize);
       y -= 13;
     }
-    drawText(
-      `A ${input.payOnline.feePercent}% convenience fee is added to card payments.`,
-      { size: 9, color: muted },
-    );
-    y -= 14 + 6;
+    y -= 6;
   }
 
   // Free-form note (custom invoices).
