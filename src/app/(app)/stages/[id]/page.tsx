@@ -32,6 +32,8 @@ import NewAgreementButton from "@/components/NewAgreementButton";
 import DeleteStageButton from "@/components/DeleteStageButton";
 import StageDateLink from "@/components/StageDateLink";
 import InvoiceSection from "@/components/InvoiceSection";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
 import SubmitButton from "@/components/SubmitButton";
 import StagePayments, {
   StagePaymentsFallback,
@@ -896,6 +898,16 @@ export default async function StageDetailPage({
           paidAt={stage.paid_at ?? null}
           paymentMethod={stage.payment_method ?? null}
           amount={Number(stage.amount ?? 0)}
+          payUrl={
+            isCardPaymentsOn() &&
+            !stage.paid_at &&
+            Number(stage.amount ?? 0) > 0 &&
+            stage.invoice_pdf_url &&
+            stage.status !== "cancelled" &&
+            stage.status !== "estimate"
+              ? payUrlFor(stage.pay_token)
+              : null
+          }
         />
       )}
 

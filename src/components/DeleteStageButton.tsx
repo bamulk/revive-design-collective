@@ -45,7 +45,11 @@ export default function DeleteStageButton({
   function fire() {
     startTransition(async () => {
       try {
-        await deleteStageAction(stageId);
+        const r = await deleteStageAction(stageId);
+        if (r && !r.ok) {
+          alert(r.error);
+          setConfirming(false);
+        }
       } catch (e: any) {
         if (
           e?.digest?.startsWith?.("NEXT_REDIRECT") ||

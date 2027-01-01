@@ -17,6 +17,9 @@ import {
   stageInvoiceDate,
 } from "./invoice-number";
 import { PAYMENT_METHOD_TERMS } from "@/lib/custom-invoice";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
+import { CARD_FEE_PERCENT } from "@/lib/card-charge";
 import {
   extensionFee,
   extensionIsHalf,
@@ -39,7 +42,7 @@ export async function generateInvoiceFor(
   const { data: stage, error: stageErr } = await supabase
     .from("stages")
     .select(
-      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, bill_to, homeowner_name, homeowner_email, invoice_pdf_url, invoice_generated_at, client:clients(name, email, address)"
+      "id, address, amount, stage_date, destage_date, stage_length_days, package_key, add_ons, discount, travel_fee, line_items, extension_fee, staged_rooms, agent_note, bill_to, homeowner_name, homeowner_email, invoice_pdf_url, invoice_generated_at, status, paid_at, pay_token, client:clients(name, email, address)"
     )
     .eq("id", stageId)
     .single();
@@ -107,6 +110,22 @@ export async function generateInvoiceFor(
       : "";
   const hasHomeowner = !!(homeownerName && homeownerEmail);
 
+  // The pay page link, while card payments are on and the stage isn't
+  // paid (no amount is printed with it: the balance can change).
+  const billing = stage as unknown as {
+    paid_at: string | null;
+    status: string | null;
+    pay_token: string | null;
+  };
+  const payUrl =
+    isCardPaymentsOn() &&
+    !billing.paid_at &&
+    Number(invoiceTotal) > 0 &&
+    billing.status !== "cancelled" &&
+    billing.status !== "estimate"
+      ? payUrlFor(billing.pay_token)
+      : null;
+
   const pdfBytes = await generateInvoicePdf({
     companyName: template.company_name,
     invoiceNumber,
@@ -127,6 +146,7 @@ export async function generateInvoiceFor(
     discount: pricing.discount,
     total: invoiceTotal,
     paymentTerms: "Payment due on the day of staging.",
+    payOnline: payUrl ? { url: payUrl, feePercent: CARD_FEE_PERCENT } : null,
     // The big Terms block at the bottom replaces the old free-form
     // paymentInstructions string.
     paymentInstructions: null,

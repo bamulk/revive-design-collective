@@ -16,6 +16,7 @@ import {
   type ArrivalFeeReason,
 } from "@/lib/arrival-fees";
 import { formatMDY } from "@/lib/time";
+import CopyPayLinkButton from "./CopyPayLinkButton";
 
 export type FeeRow = {
   id: string;
@@ -29,6 +30,9 @@ export type FeeRow = {
   pdf_url: string | null;
   sent_at: string | null;
   paid_at: string | null;
+  /** Its pay page: admins only, for a sent unpaid fee, while card
+   *  payments are on. */
+  pay_url?: string | null;
 };
 
 /**
@@ -333,6 +337,9 @@ function FeeRowItem({
           >
             <Check size={12} /> Mark paid
           </button>
+        )}
+        {isAdmin && fee.status === "sent" && fee.pay_url && (
+          <CopyPayLinkButton url={fee.pay_url} />
         )}
         {isAdmin && fee.status === "paid" && (
           <button

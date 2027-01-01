@@ -10,6 +10,9 @@ import InvoicePaymentsSection, {
 } from "@/components/InvoicePaymentsSection";
 import { formatMDY } from "@/lib/time";
 import { fmtMoney, parseInvoiceLineItems } from "@/lib/custom-invoice";
+import CopyPayLinkButton from "@/components/CopyPayLinkButton";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +29,7 @@ export default async function InvoiceDetailPage({
     supabase
       .from("invoices")
       .select(
-        "id, invoice_number, status, client_id, stage_id, bill_to_name, bill_to_email, bill_to_address, title, reference, line_items, discount, total, invoice_date, due_date, payment_terms, notes, include_staging_terms, pdf_url, pdf_generated_at, sent_at, paid_at, created_at, client:clients(id, name), stage:stages(id, address, city)",
+        "id, invoice_number, status, client_id, stage_id, bill_to_name, bill_to_email, bill_to_address, title, reference, line_items, discount, total, invoice_date, due_date, payment_terms, notes, include_staging_terms, pdf_url, pdf_generated_at, sent_at, paid_at, created_at, pay_token, client:clients(id, name), stage:stages(id, address, city)",
       )
       .eq("id", id)
       .maybeSingle(),
@@ -62,6 +65,19 @@ export default async function InvoiceDetailPage({
     note: p.note ?? null,
   }));
   const subtotal = items.reduce((s, i) => s + i.amount, 0);
+  // Its pay page, while card payments are on and something is owed (the
+  // pay page shows a custom invoice once it has a PDF, unless void).
+  const paidSoFar = payments.reduce((s, p) => s + p.amount, 0);
+  const owed = Math.round((Number(inv.total ?? 0) - paidSoFar) * 100) / 100;
+  const payUrl =
+    isCardPaymentsOn() &&
+    pays !== null &&
+    inv.status !== "void" &&
+    inv.status !== "paid" &&
+    inv.pdf_url &&
+    owed > 0
+      ? payUrlFor(inv.pay_token)
+      : null;
 
   return (
     <div className="space-y-6 max-w-3xl">
@@ -112,6 +128,7 @@ export default async function InvoiceDetailPage({
             <span>PDF built {formatMDY(String(inv.pdf_generated_at).slice(0, 10))}</span>
           )}
         </div>
+        {payUrl && <CopyPayLinkButton url={payUrl} />}
         {inv.status === "paid" && (
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Paid invoices are frozen. Delete a payment below to reopen it for edits.

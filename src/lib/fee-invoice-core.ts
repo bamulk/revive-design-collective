@@ -7,6 +7,9 @@ import {
   arrivalFeeTotal,
   type ArrivalFeeReason,
 } from "@/lib/arrival-fees";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
+import { CARD_FEE_PERCENT } from "@/lib/card-charge";
 
 const APP_NAME = "Revive Design Collective";
 
@@ -30,6 +33,9 @@ export async function generateFeeInvoice(
     /** True only when this stage's SIGNED agreement carried the
      *  initialed Additional Fees block — controls the wording. */
     initialed: boolean;
+    /** The fee row's pay_token: the PDF links its pay page when card
+     *  payments are on. */
+    payToken?: string | null;
   },
 ): Promise<{ url: string; invoiceNumber: string; amount: number }> {
   const { data: stage, error } = await supabase
@@ -74,6 +80,10 @@ export async function generateFeeInvoice(
     discount: 0,
     total: amount,
     paymentTerms: "Payment due on receipt.",
+    payOnline:
+      isCardPaymentsOn() && payUrlFor(opts.payToken)
+        ? { url: payUrlFor(opts.payToken)!, feePercent: CARD_FEE_PERCENT }
+        : null,
     paymentInstructions:
       "Payable by check, cash, or Zelle to Revive Design Collective.",
     terms: [

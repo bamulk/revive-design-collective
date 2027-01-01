@@ -37,6 +37,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
 import { stageRecipient } from "@/lib/stage-recipient";
 import { stageCoSigners } from "@/lib/co-signers";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
+import { cardCharge, cardTooSmall, usdCents } from "@/lib/card-charge";
 
 const FIRST_REMINDER_DAYS = 5;
 const REPEAT_REMINDER_DAYS = 3;
@@ -149,14 +152,22 @@ function digestEmail(opts: {
       ? `Just a friendly reminder that the ${items[0].label.toLowerCase()} for ${items[0].address} has an outstanding balance of $${items[0].balance.toFixed(2)}.`
       : `Just a friendly reminder that the ${items.length} invoices below have a combined balance of ${totalStr}.`;
 
+  const anyOnline = items.some((i) => i.payLink && i.onlineTotal);
   const textItems = items
     .map((i) => {
-      return `- ${i.label} — ${i.address}: $${i.balance.toFixed(2)}\n  Invoice PDF: ${i.pdfUrl}`;
+      const online =
+        i.payLink && i.onlineTotal
+          ? `\n  Pay online: ${i.payLink} (${usdCents(Math.round(i.onlineTotal * 100))} by card, fee included)`
+          : "";
+      return `- ${i.label} — ${i.address}: $${i.balance.toFixed(2)}\n  Invoice PDF: ${i.pdfUrl}${online}`;
     })
     .join("\n");
+  const payLine = anyOnline
+    ? "Pay by card online (a 3% convenience fee is added), or by check, cash or Zelle. Details are on each invoice."
+    : "Payment by check / cash / Zelle — details on each invoice.";
   const text =
     `Hi ${greeting},\n\n${intro}\n\n${textItems}\n\n` +
-    `Payment by check / cash / Zelle — details on each invoice.` +
+    payLine +
     `\n\nIf you've already sent payment, please disregard this — and thank you!\n\nRevive Design Collective`;
 
   const htmlItems = items
@@ -168,7 +179,15 @@ function digestEmail(opts: {
         <div style="margin:6px 0 10px;">Balance due: <strong>$${escapeHtml(
           i.balance.toFixed(2),
         )}</strong></div>
-        <a href="${i.pdfUrl}" style="display:inline-block; padding:9px 16px; background:#7c8b76; border-radius:8px; color:#ffffff; font-weight:600; text-decoration:none; font-size:14px;">View invoice PDF</a>
+        <a href="${i.pdfUrl}" style="display:inline-block; padding:9px 16px; background:#7c8b76; border-radius:8px; color:#ffffff; font-weight:600; text-decoration:none; font-size:14px;">View invoice PDF</a>${
+          i.payLink && i.onlineTotal
+            ? `
+        <a href="${escapeHtml(i.payLink)}" style="display:inline-block; margin-left:6px; padding:8px 15px; border:1px solid #7c8b76; border-radius:8px; color:#4f5d4a; font-weight:600; text-decoration:none; font-size:14px;">Pay online</a>
+        <div style="margin-top:8px; font-size:13px; color:#64748b;">By card: ${escapeHtml(
+          usdCents(Math.round(i.onlineTotal * 100)),
+        )} (a 3% convenience fee is added)</div>`
+            : ""
+        }
       </div>`,
     )
     .join("");
@@ -179,7 +198,11 @@ function digestEmail(opts: {
       <p>${escapeHtml(intro)}</p>
       ${htmlItems}
       <p style="color:#475569; font-size: 14px;">
-        Payable by check / cash / Zelle — details on each invoice.
+        ${
+          anyOnline
+            ? "Pay by card online (a 3% convenience fee is added), or by check, cash or Zelle. Details are on each invoice."
+            : "Payable by check / cash / Zelle — details on each invoice."
+        }
       </p>
       <p style="color:#475569; font-size: 14px;">
         If you&rsquo;ve already sent payment, please disregard this — and thank you!
@@ -223,7 +246,7 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
   const { data: stages, error: stagesErr } = await admin
     .from("stages")
     .select(
-      "id, address, amount, status, stage_date, invoice_sent_at, invoice_reminder_last_at, invoice_reminder_count, invoice_pdf_url, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email, payment_reminders)",
+      "id, address, amount, status, stage_date, invoice_sent_at, invoice_reminder_last_at, invoice_reminder_count, invoice_pdf_url, pay_token, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email, payment_reminders)",
     )
     .is("paid_at", null)
     .gt("amount", 0)
@@ -285,7 +308,7 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
   const { data: exts, error: extsErr } = await admin
     .from("stage_extensions")
     .select(
-      "id, stage_id, amount, pdf_url, pdf_sent_at, reminder_last_at, reminder_count, stage:stages(address, status, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email, payment_reminders))",
+      "id, stage_id, amount, pdf_url, pdf_sent_at, reminder_last_at, reminder_count, pay_token, stage:stages(address, status, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email, payment_reminders))",
     )
     .is("paid_at", null)
     .gt("amount", 0)
@@ -309,6 +332,19 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
     items: DueItem[];
   };
   const groups = new Map<string, Group>();
+  // The card option for an item: its pay page and what a card would be
+  // charged, only while card payments are on. Balances here are read
+  // fail-closed above, so the card total matches what the page charges.
+  const cardOn = isCardPaymentsOn();
+  function online(token: unknown, balance: number) {
+    if (!cardOn) return { payLink: null, onlineTotal: null };
+    const link = payUrlFor(typeof token === "string" ? token : null);
+    const charge = cardCharge(balance);
+    if (!link || charge.balanceCents <= 0 || cardTooSmall(charge)) {
+      return { payLink: null, onlineTotal: null };
+    }
+    return { payLink: link, onlineTotal: charge.chargeCents / 100 };
+  }
   function addItem(email: string, clientName: string | null, item: DueItem) {
     // clients.email is stored verbatim from the form and can carry stray
     // whitespace — normalize before comparing/keying, or a co-signer
@@ -335,8 +371,7 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
       label: "Invoice",
       balance,
       pdfUrl: s.invoice_pdf_url,
-      payLink: null,
-      onlineTotal: null,
+      ...online(s.pay_token, balance),
       dueSince: new Date(
         s.invoice_reminder_last_at ?? s.invoice_sent_at,
       ).getTime(),
@@ -366,8 +401,7 @@ export async function runPaymentReminderCheck(): Promise<PaymentReminderResult> 
       label: "Extension invoice",
       balance: Number(x.amount ?? 0),
       pdfUrl: x.pdf_url,
-      payLink: null,
-      onlineTotal: null,
+      ...online(x.pay_token, Number(x.amount ?? 0)),
       dueSince: new Date(x.reminder_last_at ?? x.pdf_sent_at).getTime(),
       // Inherit the stage's co-signers so a stage invoice and its
       // extension (same transaction, same parties) share one email

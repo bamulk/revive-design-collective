@@ -9,6 +9,7 @@ import {
   sendInvoiceEmailAction,
 } from "@/app/(app)/stages/actions";
 import { todayPacificISO } from "@/lib/time";
+import CopyPayLinkButton from "@/components/CopyPayLinkButton";
 
 type Props = {
   stageId: string;
@@ -23,6 +24,9 @@ type Props = {
   paidAt: string | null;
   paymentMethod: string | null;
   amount: number;
+  /** The invoice's pay page: only while card payments are on and it is
+   *  owed (admin page only). */
+  payUrl?: string | null;
 };
 
 const METHODS = [
@@ -53,6 +57,7 @@ export default function InvoiceSection({
   paidAt,
   paymentMethod,
   amount,
+  payUrl = null,
 }: Props) {
   // Label the address so nobody mistakes the seller for the agent.
   const who = clientEmail ? `${clientEmail}${recipientIsSeller ? " (seller)" : ""}` : "";
@@ -216,6 +221,7 @@ export default function InvoiceSection({
             )}
           </button>
         )}
+        {isAdmin && payUrl && !paidAt && <CopyPayLinkButton url={payUrl} />}
       </div>
       {sendWarning && (
         <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded p-2">

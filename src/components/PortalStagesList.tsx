@@ -27,6 +27,8 @@ export type PortalExtension = {
   /** Extension invoice PDF (public contracts-bucket URL) — clients can
    *  open it straight from the portal. */
   pdf_url: string | null;
+  /** Its pay page, only while card payments are on and it is unpaid. */
+  payUrl: string | null;
 };
 export type PortalCard = {
   id: string;
@@ -39,6 +41,9 @@ export type PortalCard = {
   paid_at: string | null;
   /** Stage invoice PDF — same URL the invoice email links to. */
   invoice_pdf_url: string | null;
+  /** The stage invoice's pay page, only while card payments are on and
+   *  something is owed. */
+  payUrl: string | null;
   paidSoFar: number;
   outstanding: number;
   paymentState: "paid" | "partial" | "unpaid";
@@ -163,6 +168,14 @@ export default function PortalStagesList({ cards }: { cards: PortalCard[] }) {
                         View invoice PDF
                       </a>
                     )}
+                    {s.payUrl && (
+                      <a
+                        href={s.payUrl}
+                        className="block text-xs font-medium text-brand hover:text-brand-hover underline underline-offset-2 mt-0.5"
+                      >
+                        Pay online
+                      </a>
+                    )}
                   </Cell>
                   <Cell label="Payment">
                     {s.paymentState === "paid" && (
@@ -264,6 +277,14 @@ export default function PortalStagesList({ cards }: { cards: PortalCard[] }) {
                                 className="text-xs text-brand hover:text-brand-hover underline underline-offset-2"
                               >
                                 Invoice PDF
+                              </a>
+                            )}
+                            {e.payUrl && (
+                              <a
+                                href={e.payUrl}
+                                className="text-xs font-medium text-brand hover:text-brand-hover underline underline-offset-2"
+                              >
+                                Pay online
                               </a>
                             )}
                           </span>

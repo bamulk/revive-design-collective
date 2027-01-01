@@ -19,6 +19,7 @@ import {
 } from "@/app/(app)/stages/actions";
 import ManualExtensionForm from "./ManualExtensionForm";
 import ResendExtensionButton from "./ResendExtensionButton";
+import CopyPayLinkButton from "./CopyPayLinkButton";
 
 export type ExtensionRow = {
   id: string;
@@ -33,6 +34,8 @@ export type ExtensionRow = {
   /** Lightweight acceptance record (client one-tap confirmations). */
   accepted_at?: string | null;
   accepted_by?: string | null;
+  /** Its pay page, only while card payments are on and it is unpaid. */
+  pay_url?: string | null;
 };
 
 type Props = {
@@ -258,6 +261,7 @@ function ExtensionRowCard({
             <FileText size={11} /> No PDF
           </span>
         ) : null}
+        {!paid && row.pay_url && <CopyPayLinkButton url={row.pay_url} />}
       </div>
 
       <div className="flex flex-wrap items-center gap-2 pt-1">

@@ -2,7 +2,7 @@
 // format and font choices as contract-pdf.ts so the documents feel
 // like a matching pair.
 
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString, StandardFonts, rgb } from "pdf-lib";
 import { sanitizePdfText } from "./pdf-text";
 import { normalizeStageLength } from "./stage-length";
 
@@ -67,6 +67,13 @@ export type InvoiceInput = {
    * wraps long lines automatically.
    */
   terms?: string[];
+  /**
+   * The invoice's pay page, when card payments are on and something is
+   * owed. Printed near the payment terms as "Pay by card online" with the
+   * link (clickable) and the card fee. No amount: the balance can change
+   * after the PDF is made.
+   */
+  payOnline?: { url: string; feePercent: number } | null;
 };
 
 function fmtDate(iso: string | null | undefined): string {
@@ -107,6 +114,58 @@ function wrapToWidth(
   }
   if (line) lines.push(line);
   return lines;
+}
+
+/**
+ * A link split to fit the width. Links have no spaces to break at, so it
+ * is cut by characters. Drawn in WinAnsi, so anything else is dropped.
+ */
+function wrapUrl(
+  url: string,
+  font: import("pdf-lib").PDFFont,
+  size: number,
+  maxWidth: number,
+): string[] {
+  const text = sanitizePdfText(url);
+  const lines: string[] = [];
+  let line = "";
+  for (const ch of text) {
+    if (line && font.widthOfTextAtSize(line + ch, size) > maxWidth) {
+      lines.push(line);
+      line = ch;
+    } else {
+      line += ch;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** A clickable area on the page that opens `url`. */
+function addLink(
+  page: import("pdf-lib").PDFPage,
+  url: string,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+) {
+  const ctx = page.doc.context;
+  const annot = ctx.register(
+    ctx.obj({
+      Type: "Annot",
+      Subtype: "Link",
+      Rect: [x1, y1, x2, y2],
+      Border: [0, 0, 0],
+      A: { Type: "Action", S: "URI", URI: PDFString.of(url) },
+    }),
+  );
+  const existing = page.node.lookup(PDFName.of("Annots"));
+  if (existing && "push" in existing) {
+    (existing as import("pdf-lib").PDFArray).push(annot);
+  } else {
+    page.node.set(PDFName.of("Annots"), ctx.obj([annot]));
+  }
 }
 
 function fmtMoney(n: number): string {
@@ -397,6 +456,34 @@ export async function generateInvoicePdf(
       y -= 14;
     }
     y -= 6;
+  }
+
+  // Pay by card online: kept together on one page, right under the
+  // payment terms so it sits with when payment is due.
+  if (input.payOnline && /^https?:\/\/\S+$/.test(input.payOnline.url)) {
+    const url = input.payOnline.url;
+    const urlSize = 10;
+    const urlLines = wrapUrl(url, font, urlSize, width);
+    breakIfNeeded(14 + urlLines.length * 13 + 14 + 6);
+    drawText("Pay by card online", { size: 9, font: bold, color: muted });
+    y -= 14;
+    for (const line of urlLines) {
+      drawText(line, { size: urlSize, color: brand });
+      const w = font.widthOfTextAtSize(line, urlSize);
+      page.drawLine({
+        start: { x: margin, y: y - 1.5 },
+        end: { x: margin + w, y: y - 1.5 },
+        thickness: 0.5,
+        color: brand,
+      });
+      addLink(page, url, margin, y - 3, margin + w, y + urlSize);
+      y -= 13;
+    }
+    drawText(
+      `A ${input.payOnline.feePercent}% convenience fee is added to card payments.`,
+      { size: 9, color: muted },
+    );
+    y -= 14 + 6;
   }
 
   // Free-form note (custom invoices).

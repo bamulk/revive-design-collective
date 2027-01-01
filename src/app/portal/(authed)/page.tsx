@@ -5,6 +5,8 @@ import { getPortalClient } from "@/lib/portal-client";
 import PortalStagesList, {
   type PortalCard,
 } from "@/components/PortalStagesList";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
 
 export const dynamic = "force-dynamic";
 
@@ -40,14 +42,14 @@ export default async function PortalHomePage() {
       supabase
         .from("stages")
         .select(
-          "id, address, city, status, stage_date, destage_date, amount, paid_at, invoice_pdf_url",
+          "id, address, city, status, stage_date, destage_date, amount, paid_at, invoice_pdf_url, pay_token",
         )
         .neq("status", "estimate")
         .order("stage_date", { ascending: false, nullsFirst: false }),
       supabase
         .from("stage_extensions")
         .select(
-          "id, stage_id, extension_date, amount, paid_at, pdf_url, created_at",
+          "id, stage_id, extension_date, amount, paid_at, pdf_url, created_at, pay_token",
         )
         .order("extension_date", { ascending: false }),
       supabase
@@ -66,7 +68,13 @@ export default async function PortalHomePage() {
     amount: number | null;
     paid_at: string | null;
     invoice_pdf_url: string | null;
+    pay_token: string | null;
   }>;
+
+  // "Pay online" links, only while card payments are on. The token stays
+  // here: the browser gets the link for what is still owed, nothing else.
+  const cardOn = isCardPaymentsOn();
+  const stageStatus = new Map(list.map((s) => [s.id, s.status]));
 
   const extsByStage = new Map<string, PortalCard["exts"]>();
   for (const e of (extensions ?? []) as any[]) {
@@ -77,6 +85,15 @@ export default async function PortalHomePage() {
       amount: e.amount,
       paid_at: e.paid_at,
       pdf_url: e.pdf_url ?? null,
+      payUrl:
+        cardOn &&
+        !e.paid_at &&
+        Number(e.amount ?? 0) > 0 &&
+        e.pdf_url &&
+        stageStatus.has(e.stage_id) &&
+        stageStatus.get(e.stage_id) !== "cancelled"
+          ? payUrlFor(e.pay_token)
+          : null,
     });
     extsByStage.set(e.stage_id, arr);
   }
@@ -93,7 +110,7 @@ export default async function PortalHomePage() {
     paymentsByStage.set(p.stage_id, arr);
   }
 
-  const cards: PortalCard[] = list.map((s) => {
+  const cards: PortalCard[] = list.map(({ pay_token, ...s }) => {
     const stagePayments = paymentsByStage.get(s.id) ?? [];
     const stageAmount = s.amount != null ? Number(s.amount) : 0;
     const paidSoFar = stagePayments.reduce(
@@ -117,6 +134,15 @@ export default async function PortalHomePage() {
         : paymentState;
     return {
       ...s,
+      payUrl:
+        cardOn &&
+        finalState !== "paid" &&
+        !s.paid_at &&
+        outstanding > 0 &&
+        s.invoice_pdf_url &&
+        s.status !== "cancelled"
+          ? payUrlFor(pay_token)
+          : null,
       paidSoFar,
       outstanding,
       paymentState: finalState,

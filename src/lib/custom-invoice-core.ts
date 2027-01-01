@@ -17,6 +17,9 @@ import {
 import { renderTermBody } from "@/lib/contract-pdf";
 import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
 import { normalizeStageLength } from "@/lib/stage-length";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
+import { CARD_FEE_PERCENT, payOnlineEmail } from "@/lib/card-charge";
 
 const APP_NAME = "Revive Design Collective";
 
@@ -60,7 +63,28 @@ function neutralTermBody(body: string): string {
 }
 
 const INVOICE_SELECT =
-  "id, invoice_number, client_id, stage_id, bill_to_name, bill_to_email, bill_to_address, title, reference, line_items, discount, total, invoice_date, due_date, payment_terms, notes, include_staging_terms, status, pdf_url, sent_at";
+  "id, invoice_number, client_id, stage_id, bill_to_name, bill_to_email, bill_to_address, title, reference, line_items, discount, total, invoice_date, due_date, payment_terms, notes, include_staging_terms, status, pdf_url, sent_at, pay_token";
+
+/**
+ * What is still owed on an invoice (total less payments), or null if the
+ * payments couldn't be read: then no pay link is offered.
+ */
+async function customBalance(
+  supabase: SupabaseClient,
+  inv: { id: string; total: number | string | null; status: string | null },
+): Promise<number | null> {
+  if (inv.status === "void" || inv.status === "paid") return 0;
+  const { data, error } = await supabase
+    .from("invoice_payments")
+    .select("amount")
+    .eq("invoice_id", inv.id);
+  if (error) return null;
+  const paid = (data ?? []).reduce(
+    (s: number, p: { amount: number | string | null }) => s + Number(p.amount ?? 0),
+    0,
+  );
+  return Math.max(Math.round((Number(inv.total ?? 0) - paid) * 100) / 100, 0);
+}
 
 /** Build the PDF, upload it, and stamp pdf_url on the invoice. */
 export async function generateCustomInvoicePdf(
@@ -128,6 +152,12 @@ export async function generateCustomInvoicePdf(
     }
   }
 
+  // The pay page link, while card payments are on and something is owed.
+  const payUrl =
+    isCardPaymentsOn() && ((await customBalance(supabase, inv)) ?? 0) > 0
+      ? payUrlFor(inv.pay_token)
+      : null;
+
   const pdfBytes = await generateInvoicePdf({
     companyName: APP_NAME,
     layout: "custom",
@@ -151,6 +181,7 @@ export async function generateCustomInvoicePdf(
     notes: inv.notes ?? null,
     paymentInstructions: null,
     packageIncludesNote: null,
+    payOnline: payUrl ? { url: payUrl, feePercent: CARD_FEE_PERCENT } : null,
     terms,
   });
 
@@ -221,13 +252,20 @@ export async function sendCustomInvoiceEmail(
     const greeting = String(inv.bill_to_name ?? "").split(/\s+/)[0] || "there";
     const what = inv.reference ? `${inv.title} — ${inv.reference}` : inv.title;
     const subject = `Invoice ${inv.invoice_number}: ${inv.title} — ${APP_NAME}`;
+    // Card payments on and something owed: a "Pay online" button, and the
+    // card line in place of the check / cash / Zelle line.
+    const balance = isCardPaymentsOn() ? await customBalance(supabase, inv) : null;
+    const payOnline =
+      balance !== null ? payOnlineEmail(payUrlFor(inv.pay_token), balance) : null;
     const text =
       `Hi ${greeting},\n\n` +
       `Here's your invoice from ${APP_NAME} for ${what}.\n\n` +
       `Invoice PDF: ${pdfUrl}\n\n` +
       `Total: ${total}` +
       (inv.payment_terms ? `\n${inv.payment_terms}` : "") +
-      `\n\nPayment by check / cash / Zelle — details on the invoice.` +
+      (payOnline
+        ? `\n\n${payOnline.text}\nDetails are on the invoice.`
+        : `\n\nPayment by check / cash / Zelle — details on the invoice.`) +
       `\n\nReach out if you have any questions.\n\n${APP_NAME}`;
     const html = `
       <div style="font-family: -apple-system, system-ui, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto;">
@@ -239,7 +277,12 @@ export async function sendCustomInvoiceEmail(
             ? `<br /><span style="color:#475569; font-size:14px;">${escapeHtml(inv.payment_terms)}</span>`
             : ""
         }</p>
-        <p style="color:#475569; font-size:14px;">Payment by check / cash / Zelle — details on the invoice.</p>
+        ${
+          payOnline
+            ? `${payOnline.html}
+        <p style="color:#475569; font-size:14px;">Details are on the invoice.</p>`
+            : `<p style="color:#475569; font-size:14px;">Payment by check / cash / Zelle — details on the invoice.</p>`
+        }
         <p style="color:#475569; font-size:14px;">Reach out if you have any questions.</p>
         <p style="color:#475569; font-size:14px;">— ${APP_NAME}</p>
       </div>`;

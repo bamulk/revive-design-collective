@@ -19,6 +19,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { generateInvoiceFor } from "@/lib/invoice-generate-core";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
 import { stageCoSigners } from "@/lib/co-signers";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
+import { payOnlineEmail } from "@/lib/card-charge";
 
 function escapeHtml(s: string): string {
   return s
@@ -56,7 +59,7 @@ export async function sendInvoiceEmailFor(
     const { data: stage } = await supabase
       .from("stages")
       .select(
-        "id, address, amount, invoice_pdf_url, agent_note, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email)",
+        "id, address, amount, invoice_pdf_url, agent_note, status, paid_at, pay_token, co_signers, secondary_recipient_name, secondary_recipient_email, homeowner_name, homeowner_email, client:clients(name, email)",
       )
       .eq("id", stageId)
       .single();
@@ -107,6 +110,21 @@ export async function sendInvoiceEmailFor(
       ) / 100;
     const balanceNum = Math.max(Math.round((totalNum - paidNum) * 100) / 100, 0);
 
+    // Card payments on and something owed: a "Pay online" button and the
+    // card line in place of the check / cash / Zelle line.
+    const billing = stage as unknown as {
+      paid_at: string | null;
+      status: string | null;
+      pay_token: string | null;
+    };
+    const payOnline =
+      isCardPaymentsOn() &&
+      !billing.paid_at &&
+      billing.status !== "cancelled" &&
+      billing.status !== "estimate"
+        ? payOnlineEmail(payUrlFor(billing.pay_token), balanceNum)
+        : null;
+
     // BCC every admin so they get a copy. Resend's bcc field accepts
     // an array. We use BCC (not CC) so the client doesn't see other
     // admin email addresses.
@@ -145,7 +163,9 @@ export async function sendInvoiceEmailFor(
       `Your invoice for ${stage.address} is attached as a PDF:\n\n${pdfUrl}\n\n` +
       amountsText +
       (clientNote ? `\n\nNote: ${clientNote}` : "") +
-      "\n\nPayment by check / cash / Zelle — details on the invoice." +
+      (payOnline
+        ? `\n\n${payOnline.text}\nDetails are on the invoice.`
+        : "\n\nPayment by check / cash / Zelle — details on the invoice.") +
       `\n\nReach out if you have any questions.\n\nRevive Design Collective`;
 
     const html = `
@@ -168,9 +188,14 @@ export async function sendInvoiceEmailFor(
             ? `<div style="border-left:3px solid #7c8b76; padding:2px 0 2px 12px; margin:16px 0; font-size:14px; color:#334155; white-space:pre-line;"><strong>Note:</strong> ${escapeHtml(clientNote)}</div>`
             : ""
         }
-        <p style="color:#475569; font-size: 14px;">
+        ${
+          payOnline
+            ? `${payOnline.html}
+        <p style="color:#475569; font-size: 14px;">Details are on the invoice.</p>`
+            : `<p style="color:#475569; font-size: 14px;">
           Payment by check / cash / Zelle — details on the invoice.
-        </p>
+        </p>`
+        }
         <p style="color:#475569; font-size: 14px;">
           Reach out if you have any questions.
         </p>

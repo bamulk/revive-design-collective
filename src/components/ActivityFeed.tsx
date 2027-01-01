@@ -157,6 +157,29 @@ function renderEvent(item: ActivityItem): {
     case "payment_recorded": {
       const amt = Number(details.amount ?? 0);
       const method = details.method ? ` via ${details.method}` : "";
+      // Recorded by itself when a client paid on the pay page.
+      if (details.via === "online") {
+        const applied = !details.outcome || details.outcome === "applied";
+        return {
+          icon: <CircleDollarSign size={14} className="text-emerald-700 dark:text-emerald-300" />,
+          text: applied ? (
+            <>
+              <strong>Client</strong> paid {fmtMoney(amt)} online by card on <em>{addr}</em>
+            </>
+          ) : (
+            <>
+              <strong>Client</strong> paid {fmtMoney(amt)} online by card for <em>{addr}</em>;
+              not applied (
+              {details.outcome === "already_paid"
+                ? "already paid"
+                : details.outcome === "amount_changed"
+                  ? "amount had changed"
+                  : "invoice no longer open"}
+              )
+            </>
+          ),
+        };
+      }
       return {
         icon: <CircleDollarSign size={14} className="text-emerald-700 dark:text-emerald-300" />,
         text: (

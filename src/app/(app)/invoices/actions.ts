@@ -18,6 +18,16 @@ import {
   generateCustomInvoicePdf,
   sendCustomInvoiceEmail,
 } from "@/lib/custom-invoice-core";
+import { CARD_PAYMENT_JUST_CAME_IN, retireCardCheckout } from "@/lib/card-checkout";
+
+/**
+ * Cancel a client's open card checkout for this invoice before it is
+ * changed, paid by hand, voided or deleted (see retireCardCheckout).
+ * False: a card payment came in just now, so stop.
+ */
+async function cardCheckoutClear(id: string): Promise<boolean> {
+  return (await retireCardCheckout("custom", id)) !== "paid";
+}
 
 export type InvoiceActionResult = { ok: true } | { ok: false; error: string };
 
@@ -167,6 +177,7 @@ export async function updateInvoiceAction(id: string, formData: FormData) {
   if (existing.status === "paid" || existing.status === "void") {
     throw new Error("Paid and void invoices can't be edited.");
   }
+  if (!(await cardCheckoutClear(id))) throw new Error(CARD_PAYMENT_JUST_CAME_IN);
 
   const billTo = await resolveBillTo(supabase, formData);
   const body = parseBody(formData);
@@ -232,6 +243,9 @@ export async function recordInvoicePaymentAction(
     const amount = Number(formData.get("amount"));
     if (!amount || !Number.isFinite(amount) || amount <= 0) {
       return { ok: false, error: "Enter a positive amount." };
+    }
+    if (!(await cardCheckoutClear(invoiceId))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
     }
     const paidAt =
       dateOrNull(str(formData, "paid_at", 10)) ?? todayPacificISO();
@@ -308,6 +322,9 @@ export async function setInvoiceVoidAction(
 ): Promise<InvoiceActionResult> {
   try {
     await requireAdmin();
+    if (makeVoid && !(await cardCheckoutClear(id))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+    }
     const supabase = await createClient();
     const { data: inv } = await supabase
       .from("invoices")
@@ -348,8 +365,13 @@ export async function setInvoiceVoidAction(
 }
 
 /** Delete an invoice that has no payments recorded. Otherwise void it. */
-export async function deleteInvoiceAction(id: string) {
+export async function deleteInvoiceAction(
+  id: string,
+): Promise<InvoiceActionResult | void> {
   await requireAdmin();
+  if (!(await cardCheckoutClear(id))) {
+    return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+  }
   const supabase = await createClient();
   const { count } = await supabase
     .from("invoice_payments")

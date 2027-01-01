@@ -24,7 +24,7 @@ import { generateInvoiceFor } from "@/lib/invoice-generate-core";
 import { sendEmail, isEmailConfigured } from "@/lib/email-send";
 import { emailButton } from "@/lib/email-button";
 import { buildStagePricing } from "@/lib/stage-pricing";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   isR2Configured,
   isR2Path,
@@ -58,11 +58,32 @@ import { logActivity } from "@/lib/activity-log";
 import { MAX_PHOTO_UPLOAD_BYTES } from "@/lib/photo-upload-limit";
 import { parseStagedRooms, stagedRoomLabels } from "@/lib/staged-rooms";
 import {
+  CARD_PAYMENT_JUST_CAME_IN,
+  retireCardCheckout,
+  retireStageCardCheckouts,
+} from "@/lib/card-checkout";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
+import { payOnlineEmail } from "@/lib/card-charge";
+import {
   coSignersPatchFromForm,
   legacySecondaryColumns,
   parseCoSignersInput,
   stageCoSigners,
 } from "@/lib/co-signers";
+
+/**
+ * Cancel a client's open card checkout for this invoice before staff
+ * change it (see retireCardCheckout). False means a card payment came in
+ * just now: stop and say CARD_PAYMENT_JUST_CAME_IN. Anything else goes
+ * on; with no open checkout this is one small read.
+ */
+async function cardCheckoutClear(
+  kind: "stage" | "extension" | "fee",
+  id: string,
+): Promise<boolean> {
+  return (await retireCardCheckout(kind, id)) !== "paid";
+}
 
 /**
  * Default destage = stage_date + 60 days. House staging contracts run
@@ -969,6 +990,9 @@ export async function changeStageTermAction(
 > {
   try {
     await requireAdmin();
+    if (!(await cardCheckoutClear("stage", stageId))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+    }
     if (!isValidStageLength(days)) {
       return {
         ok: false,
@@ -1033,6 +1057,10 @@ export async function sendNewAgreementForStageAction(
     await requireAdmin();
     if (!isSignatureConfigured()) {
       throw new Error("SIGNATURE_API_KEY missing on the server");
+    }
+    // This withdraws the current invoice (cleared below).
+    if (!(await cardCheckoutClear("stage", id))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
     }
     const supabase = await createClient();
 
@@ -1475,6 +1503,9 @@ export async function markPaidAction(
 ): Promise<MarkPaidResult> {
   try {
     await requireAdmin();
+    if (!(await cardCheckoutClear("stage", stageId))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+    }
     const supabase = await createClient();
     const {
       data: { user },
@@ -1658,6 +1689,9 @@ export async function recordStagePaymentAction(
     if (!amount || !Number.isFinite(amount) || amount <= 0) {
       return { ok: false, error: "Enter a positive amount." };
     }
+    if (!(await cardCheckoutClear("stage", stageId))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+    }
     const paidAtRaw = String(formData.get("paid_at") || "").trim();
     const paidAt = /^\d{4}-\d{2}-\d{2}$/.test(paidAtRaw)
       ? paidAtRaw
@@ -1794,6 +1828,10 @@ export async function updateStageAction(id: string, formData: FormData) {
   // Full stage edit (prices, dates, status) is admin-only; the route
   // handler checks too, but this is callable as a server action.
   await requireAdmin();
+  // Prices and dates may change: cancel an open card checkout first.
+  if (!(await cardCheckoutClear("stage", id))) {
+    throw new Error(CARD_PAYMENT_JUST_CAME_IN);
+  }
   const supabase = await createClient();
   // Read pre-update status + dates so we know
   //   (a) whether to fire a status-change notification, and
@@ -1934,7 +1972,9 @@ export async function updateStageAction(id: string, formData: FormData) {
  * delete on storage errors so a half-orphaned bucket can't strand the
  * user.
  */
-export async function deleteStageAction(id: string) {
+export async function deleteStageAction(
+  id: string,
+): Promise<{ ok: false; error: string } | void> {
   const supabase = await createClient();
 
   // Server-side admin guard so the action can't be POSTed by anyone.
@@ -1948,6 +1988,12 @@ export async function deleteStageAction(id: string) {
     .eq("id", user.id)
     .single();
   if (profile?.role !== "admin") throw new Error("Admin only");
+
+  // Its invoices go with it: cancel any card checkout still open on the
+  // stage, its extensions and fees first.
+  if ((await retireStageCardCheckouts(id)) === "paid") {
+    return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+  }
 
   // 1. Best-effort cleanup of photos in the stage-photos bucket.
   try {
@@ -2256,6 +2302,10 @@ export async function updateStageStatusAction(
   await requireTeamMember();
   const allowed = ["scheduled", "staged", "destaged", "completed", "cancelled"];
   if (!allowed.includes(status)) throw new Error("Invalid status");
+  // Cancelling withdraws the invoice: cancel an open card checkout first.
+  if (status === "cancelled" && !(await cardCheckoutClear("stage", id))) {
+    throw new Error(CARD_PAYMENT_JUST_CAME_IN);
+  }
   const supabase = await createClient();
   const { data: prev } = await supabase
     .from("stages")
@@ -2592,6 +2642,10 @@ export async function updateStageFieldAction(
       }
     } else {
       await requireAdmin();
+      // Dates and the Bill To name print on the invoice.
+      if (!(await cardCheckoutClear("stage", stageId))) {
+        return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+      }
     }
 
     // Normalize empties to null for nullable columns.
@@ -2887,6 +2941,9 @@ export async function markExtensionPaidAction(
   // Outside the try so the redirect isn't swallowed as an error.
   await requireAdmin();
   try {
+    if (!(await cardCheckoutClear("extension", extensionId))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+    }
     const supabase = await createClient();
     // Today's Pacific date at noon UTC (same as a manual extension's
     // paid date), so it reads as the same day everywhere.
@@ -2923,13 +2980,18 @@ export async function resendExtensionInvoiceAction(
     const { data: ext, error: extErr } = await supabase
       .from("stage_extensions")
       .select(
-        "id, stage_id, amount, extension_date, pdf_url, created_at, stage:stages(id, address, city, amount, bill_to, line_items, extension_fee, stage_date, destage_date, extension_count, homeowner_name, homeowner_email, co_signers, secondary_recipient_name, secondary_recipient_email, clients(name, email))",
+        "id, stage_id, amount, extension_date, pdf_url, created_at, paid_at, pay_token, stage:stages(id, address, city, amount, bill_to, line_items, extension_fee, stage_date, destage_date, extension_count, homeowner_name, homeowner_email, co_signers, secondary_recipient_name, secondary_recipient_email, clients(name, email))",
       )
       .eq("id", extensionId)
       .single();
     if (extErr) throw new Error(extErr.message);
     const stage = Array.isArray(ext.stage) ? ext.stage[0] : ext.stage;
     if (!stage) return { ok: false, error: "Stage not found." };
+    // Only an unpaid extension gets the pay link (PDF and email).
+    const extBilling = ext as unknown as {
+      paid_at: string | null;
+      pay_token: string | null;
+    };
     // Seller pays when the agent handed the stage off; else the client.
     const recipient = stageRecipient(stage as any);
     const client = { name: recipient.name, email: recipient.email };
@@ -2963,6 +3025,7 @@ export async function resendExtensionInvoiceAction(
         { ...(stage as any), extension_count: earlier ?? 0 },
         Number(ext.amount),
         throughDate,
+        extBilling.paid_at ? null : extBilling.pay_token,
       );
       pdfUrl = url;
       const { error: pdfErr } = await supabase
@@ -2983,6 +3046,8 @@ export async function resendExtensionInvoiceAction(
       amount: Number(ext.amount ?? 0),
       invoiceUrl: pdfUrl,
       coSignerEmails: stageCoSigners(stage as any).map((c) => c.email),
+      payToken: extBilling.pay_token,
+      unpaid: !extBilling.paid_at,
     });
     if (!sent) {
       return { ok: false, error: "Email isn't configured on the server." };
@@ -3115,6 +3180,10 @@ export async function recordManualExtensionAction(
     const newDestage: string | null =
       input.newDestageDate ?? (stage as any)?.destage_date ?? null;
 
+    // The new row's pay token, made here so the PDF, the row and the
+    // email all point at the same pay page.
+    const payToken = randomUUID();
+
     // Generate the PDF (best-effort — if it fails we still record
     // the row so the bookkeeping isn't lost).
     let pdfUrl: string | null = null;
@@ -3126,6 +3195,8 @@ export async function recordManualExtensionAction(
         stage,
         amount,
         newDestage ?? undefined,
+        // Recorded as already paid: no pay link on its invoice.
+        input.paid ? null : payToken,
       );
       pdfUrl = url;
     } catch (e) {
@@ -3142,6 +3213,7 @@ export async function recordManualExtensionAction(
         paid_at: paidAtIso,
         source: "manual",
         pdf_url: pdfUrl,
+        pay_token: payToken,
       })
       .select("id")
       .single();
@@ -3189,6 +3261,8 @@ export async function recordManualExtensionAction(
             amount,
             invoiceUrl: url,
             coSignerEmails: stageCoSigners(stage as any).map((c) => c.email),
+            payToken,
+            unpaid: !input.paid,
           });
           if (sent && extensionRowId) {
             await supabase
@@ -3229,6 +3303,9 @@ export async function deleteExtensionAction(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     await requireAdmin();
+    if (!(await cardCheckoutClear("extension", extensionId))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+    }
     const supabase = await createClient();
     const { error: delErr } = await supabase
       .from("stage_extensions")
@@ -3333,7 +3410,7 @@ export async function reportArrivalIssueAction(
         reported_by: user?.id ?? null,
         reported_by_name: reporterName,
       })
-      .select("id")
+      .select("id, pay_token")
       .single();
     if (insErr || !inserted) throw new Error(insErr?.message || "Insert failed");
     feeId = inserted.id as string;
@@ -3351,6 +3428,7 @@ export async function reportArrivalIssueAction(
       sequence: Math.max(1, count ?? 1),
       note,
       initialed,
+      payToken: (inserted as { pay_token?: string | null }).pay_token ?? null,
     });
     const { error: upErr } = await supabase
       .from("stage_fees")
@@ -3424,7 +3502,7 @@ export async function approveFeeInvoiceAction(
     .eq("id", feeId)
     .eq("status", "pending")
     .select(
-      "id, stage_id, reasons, note, amount, pdf_url, invoice_number, stage:stages(address, signature_completed_at, agreement_fee_initials, homeowner_name, homeowner_email, co_signers, secondary_recipient_name, secondary_recipient_email, clients(name, email))",
+      "id, stage_id, reasons, note, amount, pdf_url, invoice_number, pay_token, stage:stages(address, signature_completed_at, agreement_fee_initials, homeowner_name, homeowner_email, co_signers, secondary_recipient_name, secondary_recipient_email, clients(name, email))",
     )
     .maybeSingle();
   if (claimErr) return { ok: false, error: claimErr.message };
@@ -3491,11 +3569,18 @@ export async function approveFeeInvoiceAction(
 
     const subject = `Additional fee invoice for ${address} — Revive Design Collective`;
     const reasonLines = labels.map((l) => `- ${l}`).join("\n");
+    // Card payments on: a "Pay online" button and the card line instead
+    // of the check / cash / Zelle line (the card line names those too).
+    const payOnline = isCardPaymentsOn()
+      ? payOnlineEmail(payUrlFor((fee as { pay_token?: string | null }).pay_token), amount)
+      : null;
     const text =
       `Hi ${greeting},\n\n` +
       `${basis}, a fee applies for ${address}:\n\n${reasonLines}\n\n` +
       `Total: $${amount.toFixed(2)}\n\nInvoice PDF: ${fee.pdf_url}\n\n` +
-      `Payable by check, cash, or Zelle — details on the invoice. Reach out with any questions.\n\nRevive Design Collective`;
+      (payOnline
+        ? `${payOnline.text}\nDetails are on the invoice. Reach out with any questions.\n\nRevive Design Collective`
+        : `Payable by check, cash, or Zelle — details on the invoice. Reach out with any questions.\n\nRevive Design Collective`);
     const html = `
       <div style="font-family: -apple-system, system-ui, sans-serif; color: #0f172a; max-width: 560px; margin: 0 auto;">
         <p>Hi ${escapeHtml(greeting)},</p>
@@ -3503,7 +3588,12 @@ export async function approveFeeInvoiceAction(
         <ul>${labels.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul>
         <p><strong>Total: $${escapeHtml(amount.toFixed(2))}</strong></p>
         <p><a href="${escapeHtml(fee.pdf_url)}" style="display:inline-block; padding:10px 18px; background:#7c8b76; border-radius:8px; color:#ffffff; font-weight:600; text-decoration:none;">View invoice PDF</a></p>
-        <p style="color:#475569; font-size:14px;">Payable by check, cash, or Zelle — details on the invoice. Reach out with any questions.</p>
+        ${
+          payOnline
+            ? `${payOnline.html}
+        <p style="color:#475569; font-size:14px;">Details are on the invoice. Reach out with any questions.</p>`
+            : `<p style="color:#475569; font-size:14px;">Payable by check, cash, or Zelle — details on the invoice. Reach out with any questions.</p>`
+        }
         <p style="color:#475569; font-size:14px;">— Revive Design Collective</p>
       </div>`;
 
@@ -3529,6 +3619,9 @@ export async function approveFeeInvoiceAction(
 export async function dismissFeeAction(feeId: string): Promise<FeeActionResult> {
   await requireAdmin();
   try {
+    if (!(await cardCheckoutClear("fee", feeId))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+    }
     const supabase = await createClient();
     const { data: fee, error } = await supabase
       .from("stage_fees")
@@ -3556,6 +3649,9 @@ export async function setFeePaidAction(
 ): Promise<FeeActionResult> {
   await requireAdmin();
   try {
+    if (paid && !(await cardCheckoutClear("fee", feeId))) {
+      return { ok: false, error: CARD_PAYMENT_JUST_CAME_IN };
+    }
     const supabase = await createClient();
     const { data: fee, error } = await supabase
       .from("stage_fees")

@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import ExtensionSection from "@/components/ExtensionSection";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
 
 /**
  * Async server component that loads the per-stage extension rows and
@@ -26,10 +28,11 @@ export default async function StageExtensions({
   clientEmail: string | null;
 }) {
   const supabase = await createClient();
+  const cardOn = isCardPaymentsOn();
   const { data: extensions } = await supabase
     .from("stage_extensions")
     .select(
-      "id, extension_date, amount, paid_at, pdf_url, pdf_sent_at, source, created_at, accepted_at, accepted_by",
+      "id, extension_date, amount, paid_at, pdf_url, pdf_sent_at, source, created_at, accepted_at, accepted_by, pay_token",
     )
     .eq("stage_id", stageId)
     .order("created_at", { ascending: false });
@@ -53,6 +56,12 @@ export default async function StageExtensions({
         created_at: e.created_at,
         accepted_at: e.accepted_at ?? null,
         accepted_by: e.accepted_by ?? null,
+        // Admin-only card: the link for an unpaid one, while card
+        // payments are on.
+        pay_url:
+          cardOn && !e.paid_at && Number(e.amount ?? 0) > 0 && e.pdf_url
+            ? payUrlFor(e.pay_token)
+            : null,
       }))}
     />
   );

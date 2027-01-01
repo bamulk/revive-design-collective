@@ -10,7 +10,7 @@
  * Both are callable from the public /x/[token] page using the
  * service-role admin client so they work without a signed-in user.
  */
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { after } from "next/server";
 import { stageRecipient } from "@/lib/stage-recipient";
 import { stageCoSigners } from "@/lib/co-signers";
@@ -22,6 +22,9 @@ import { emailButton } from "@/lib/email-button";
 import { sendPushToUsers, isPushConfigured } from "@/lib/push";
 import { todayPacificISO, addDaysISO, formatMDY } from "@/lib/time";
 import { extensionFee } from "@/lib/extension-fee";
+import { isCardPaymentsOn } from "@/lib/stripe";
+import { payUrlFor } from "@/lib/pay-url";
+import { CARD_FEE_PERCENT, payOnlineEmail } from "@/lib/card-charge";
 
 const APP_NAME = "Revive Design Collective";
 
@@ -99,8 +102,17 @@ export async function sendExtensionEmailToClient(opts: {
   invoiceUrl: string;
   /** Co-signers on the stage — CC'd, like the stage invoice. */
   coSignerEmails?: string[];
+  /** The extension row's pay_token. With card payments on and the
+   *  extension unpaid, the email gets a "Pay online" button. */
+  payToken?: string | null;
+  /** False when the extension is already paid (no pay button). */
+  unpaid?: boolean;
 }): Promise<boolean> {
   if (!isEmailConfigured() || !opts.clientEmail) return false;
+  const payOnline =
+    isCardPaymentsOn() && opts.unpaid !== false
+      ? payOnlineEmail(payUrlFor(opts.payToken), opts.amount)
+      : null;
   const firstName = (opts.clientName || "there").split(" ")[0] || "there";
   const subject = `Extension confirmed — ${opts.address}`;
   const text = `Hi ${firstName},
@@ -111,7 +123,7 @@ Your staging at ${opts.address} has been extended through ${formatMDY(
 
 Extension fee: $${opts.amount.toFixed(2)}
 Invoice: ${opts.invoiceUrl}
-
+${payOnline ? `\n${payOnline.text}\n` : ""}
 Thanks for choosing Revive Design Collective!`;
   const html = `<!DOCTYPE html>
 <html><body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; line-height:1.5; color:#0f172a; max-width:560px; margin:0 auto; padding:24px;">
@@ -121,6 +133,7 @@ Thanks for choosing Revive Design Collective!`;
     Extension fee: <strong>$${opts.amount.toFixed(2)}</strong>
   </p>
   ${emailButton({ href: opts.invoiceUrl, label: "View invoice" })}
+  ${payOnline ? payOnline.html : ""}
   <p style="font-size:13px; color:#64748b;">Thanks for choosing Revive Design Collective!</p>
 </body></html>`;
   // Always copy the shop inbox on extension confirmations.
@@ -185,6 +198,12 @@ export async function generateExtensionInvoice(
    * they diverged once when this was computed in two places.
    */
   newDestageIso?: string,
+  /**
+   * The pay_token the extension row will get (made in code before the row
+   * exists, so the PDF, the row and the email agree). With card payments
+   * on, the PDF links its pay page. Leave it out for one already paid.
+   */
+  payToken?: string | null,
 ): Promise<{
   url: string;
   amount: number;
@@ -230,6 +249,10 @@ export async function generateExtensionInvoice(
     total: extensionAmount,
     paymentInstructions:
       "Payable by check, cash, or Zelle to Revive Design Collective.",
+    payOnline:
+      isCardPaymentsOn() && payUrlFor(payToken)
+        ? { url: payUrlFor(payToken)!, feePercent: CARD_FEE_PERCENT }
+        : null,
     terms: [
       `Extension confirmed online by ${
         stageRecipient(stage).name ?? "the client"
@@ -330,10 +353,14 @@ export async function extendStage(
       stage.destage_date ?? todayPacificISO(),
       30,
     );
+    // The new row's pay token, made here so the PDF links the same pay
+    // page the row will have.
+    const payToken = randomUUID();
     const { url, amount } = await generateExtensionInvoice(
       stage,
       undefined,
       newDestage,
+      payToken,
     );
 
     // Insert a per-extension history row (source of truth for the
@@ -356,6 +383,7 @@ export async function extendStage(
         pdf_url: url,
         paid_at: null,
         source: "auto",
+        pay_token: payToken,
         accepted_at: new Date().toISOString(),
         accepted_by: acceptedBy,
         accepted_ip: accept?.ip ?? null,
@@ -398,6 +426,8 @@ export async function extendStage(
           amount,
           invoiceUrl: url,
           coSignerEmails: stageCoSigners(stage).map((c) => c.email),
+          payToken,
+          unpaid: true,
         });
         if (sent && rowId) {
           await supabase
