@@ -61,6 +61,12 @@ export async function proxy(request: NextRequest) {
     // /handoff/{token} lets an agent pass a stage to the seller.
     // URL contains a high-entropy token.
     pathname.startsWith("/handoff/") ||
+    // /pay/{token} is the pay-this-invoice page from invoice emails and
+    // PDFs. URL contains a high-entropy token.
+    pathname.startsWith("/pay/") ||
+    // Stripe's webhook hits us without a session; it is checked by its
+    // signature (STRIPE_WEBHOOK_SECRET). Exact path only.
+    pathname === "/api/stripe/webhook" ||
     pathname.startsWith("/api/signatures/webhook") ||
     // Cron routes auth via CRON_SECRET (bearer header). They must
     // skip the session-cookie check or the middleware will redirect
