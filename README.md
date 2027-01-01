@@ -4,7 +4,17 @@ Home staging company management app — clients, stages, estimates, employees, p
 
 Stack: Next.js 16 (App Router) · TypeScript · Tailwind · Supabase (Postgres + Auth + Storage) · Resend · SignatureAPI · Plaid · web push.
 
-> Cloned from the Stone Home Staging app (`bamulk/staging`) and rebranded. The Zoho Invoice and Stripe integrations were removed — invoicing is built in (PDF generation + email), and payments are recorded manually (check / cash / zelle / venmo / card / other).
+> Cloned from the Stone Home Staging app (`bamulk/staging`) and rebranded. The Zoho Invoice integration was removed — invoicing is built in (PDF generation + email), and payments are recorded manually (check / cash / zelle / venmo / card / other). Clients can also pay an invoice by card on its own pay page (`/pay/<token>`) through Revive's own Stripe account, with a 3% convenience fee added on top; that payment records itself. Card payments stay off until both Stripe keys are set (see "Card payments" below).
+
+## Card payments (optional)
+
+Every invoice (stage, extension, extra fee, custom) has a private pay page at `/pay/<token>`. With card payments on, invoice emails, reminders and PDFs link to it, admins get a "Copy payment link", and the client portal shows "Pay online". With them off, none of that appears and the page only shows the check / Zelle details.
+
+1. Run `supabase/migrations/081_card_payments.sql` on Supabase.
+2. In Stripe (Revive's own account), add a webhook endpoint at `https://<your app domain>/api/stripe/webhook` with these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `refund.created`.
+3. Set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (the endpoint's signing secret) in Vercel, then redeploy. Card payments turn on only when both are set.
+
+The invoice is credited with what was owed; the 3% fee is not. A refund made in Stripe is not recorded in the app: admins get a push and an email, and take the payment off by hand if the invoice should count as unpaid.
 
 ## 1. Supabase setup
 

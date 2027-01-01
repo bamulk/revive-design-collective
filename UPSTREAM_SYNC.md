@@ -32,16 +32,22 @@ git log --reverse --oneline 6bb5994..upstream/main
 3. Resolve conflicts **preserving Revive's divergences**:
    - Brand: keep "Revive Design Collective", never "Stone Home Staging".
    - Palette: sage `#7c8b76` (dark `#9dae95`), never gold `#a9761e`/`#d9b679`.
-   - No Zoho, no Stripe, no online-payment (`accept_online_payment`,
-     `stripe_payment_link_url`, pay-online links/copy) — strip these if a
-     ported commit reintroduces them.
+   - No Zoho. No Stone-style online payment (`accept_online_payment`,
+     `stripe_payment_link_url`, payment links, the `payment_methods` table,
+     the refunds ledger) — strip these if a ported commit reintroduces them.
+     Revive has its OWN card payments (ported by hand, see below): the
+     `/pay/<token>` page, `src/lib/{stripe,pay-url,pay-context,card-*}.ts`,
+     `/api/stripe/webhook`, migration 081. Keep those; reconcile an upstream
+     change to them by hand, with `STRIPE_APP_TAG` kept as
+     `revive-design-collective`.
    - Keep `EMAIL_REPLY_TO` (Revive's reply-to mechanism).
 4. Skip commits that don't apply: the "Reply-To shop inbox" commit
    (superseded by `EMAIL_REPLY_TO`) and no-op "redeploy" chores.
 5. After picking, sweep:
    ```bash
    grep -rniE "stone home|stonehomestaging|montserrat" src public
-   grep -rniE "zoho|stripe|accept_online_payment" src
+   grep -rniE "zoho|accept_online_payment|stripe_payment_link|payment_methods" src
+   grep -rni "stripe" src   # only Revive's card payment files should match
    grep -rniE "#a9761e|#d9b679|#d4a24a" src
    ```
    Fix anything that turns up.
@@ -87,3 +93,22 @@ taking upstream `main`'s current version of each file:
   stage-page status display changes, `scripts/test-listing-check.mjs` and
   `scripts/backfill-zillow-urls.mjs` changes, and the daily check's
   link backstop for staged homes with no link.
+
+### 2027-01-01: Card payments on a pay page
+
+Ported by hand from upstream's pay links and card checkout (`src/lib/stripe.ts`,
+`pay-url.ts`, `pay-context.ts`, `card-checkout.ts`, `card-payments.ts`,
+`card-payment-notify.ts`, `/api/stripe/webhook`, `/pay/[token]`), adapted to
+Revive: its own Stripe account (`STRIPE_APP_TAG` = `revive-design-collective`),
+four invoice kinds (stage, extension, extra fee, custom `invoices`), a 3%
+convenience fee on top that is never credited, Revive's look, and migration
+`081_card_payments.sql` (Revive's own number; upstream's `080_pay_links.sql`
+is different).
+
+- Not taken: the `payment_methods` table and settings page (the pay page
+  lists `PAYMENT_METHOD_TERMS` and cash), the refunds ledger (a Stripe refund
+  only tells the admins), no-charge invoices, payment links, upstream's UI kit.
+- Differences on purpose: a stage or custom invoice already marked paid is
+  not credited again (recorded as `already_paid` and the admins are emailed);
+  an extra fee whose amount changed after checkout opened is `amount_changed`
+  like an extension.
