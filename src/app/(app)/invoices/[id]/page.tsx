@@ -8,7 +8,7 @@ import InvoiceActions from "@/components/InvoiceActions";
 import InvoicePaymentsSection, {
   type InvoicePaymentRow,
 } from "@/components/InvoicePaymentsSection";
-import { formatMDY } from "@/lib/time";
+import { formatMDY, formatRecordedDay } from "@/lib/time";
 import { fmtMoney, parseInvoiceLineItems } from "@/lib/custom-invoice";
 import CopyPayLinkButton from "@/components/CopyPayLinkButton";
 import { isCardPaymentsOn } from "@/lib/stripe";
@@ -103,7 +103,7 @@ export default async function InvoiceDetailPage({
           <div className="text-2xl font-semibold tabular-nums">{fmtMoney(Number(inv.total))}</div>
           {inv.paid_at && (
             <div className="text-xs text-emerald-700 dark:text-emerald-300">
-              Paid {formatMDY(String(inv.paid_at).slice(0, 10))}
+              Paid {formatRecordedDay(inv.paid_at)}
             </div>
           )}
         </div>
@@ -120,12 +120,12 @@ export default async function InvoiceDetailPage({
         />
         <div className="text-xs text-slate-500 dark:text-slate-400 space-x-3">
           {inv.sent_at ? (
-            <span>Emailed {formatMDY(String(inv.sent_at).slice(0, 10))}</span>
+            <span>Emailed {formatMDY(inv.sent_at)}</span>
           ) : inv.status !== "void" ? (
             <span>Not emailed yet.</span>
           ) : null}
           {inv.pdf_generated_at && (
-            <span>PDF built {formatMDY(String(inv.pdf_generated_at).slice(0, 10))}</span>
+            <span>PDF built {formatMDY(inv.pdf_generated_at)}</span>
           )}
         </div>
         {payUrl && <CopyPayLinkButton url={payUrl} />}

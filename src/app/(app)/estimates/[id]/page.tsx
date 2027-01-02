@@ -7,6 +7,7 @@ import PackagePicker from "@/components/PackagePicker";
 import EstimateShareLink from "@/components/EstimateShareLink";
 import { parseLineItems, type SelectedAddOn } from "@/lib/pricing";
 import { requireEstimateAccess } from "@/lib/permissions";
+import { APP_TZ } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
 
@@ -65,7 +66,7 @@ export default async function EstimateDetailPage({
       {isAccepted && (
         <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded-xl p-4 text-sm text-emerald-800 dark:text-emerald-300">
           ✅ Accepted on{" "}
-          {new Date(stage.estimate_accepted_at!).toLocaleString()}. The
+          {new Date(stage.estimate_accepted_at!).toLocaleString("en-US", { timeZone: APP_TZ })}. The
           stage has been added to your board —{" "}
           <Link href={`/stages/${stage.id}`} className="underline">
             open it
@@ -76,7 +77,7 @@ export default async function EstimateDetailPage({
       {isDeclined && (
         <div className="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-xl p-4 text-sm text-rose-800 dark:text-rose-300">
           ❌ Declined on{" "}
-          {new Date(stage.estimate_declined_at!).toLocaleString()}.
+          {new Date(stage.estimate_declined_at!).toLocaleString("en-US", { timeZone: APP_TZ })}.
         </div>
       )}
 

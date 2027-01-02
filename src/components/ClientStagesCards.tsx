@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { formatMDY } from "@/lib/time";
+import { formatMDY, formatRecordedDay } from "@/lib/time";
 import { FilterChips } from "@/components/PortalStagesList";
 
 export type ClientStage = {
@@ -148,7 +148,7 @@ export default function ClientStagesCards({
                     <span className={`text-xs ${pay.cls}`}>{pay.label}</span>
                     {s.paid_at && (
                       <span className="block text-[10px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                        {formatMDY(s.paid_at)}
+                        {formatRecordedDay(s.paid_at)}
                       </span>
                     )}
                   </Cell>

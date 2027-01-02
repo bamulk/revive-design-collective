@@ -36,7 +36,7 @@ function ReminderTrail({
   return (
     <div className="text-[11px] text-amber-700 dark:text-amber-400">
       Reminded ×{count}
-      {lastAt ? ` · ${formatMDY(lastAt.slice(0, 10))}` : ""}
+      {lastAt ? ` · ${formatMDY(lastAt)}` : ""}
     </div>
   );
 }

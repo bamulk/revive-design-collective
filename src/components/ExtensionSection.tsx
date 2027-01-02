@@ -10,7 +10,7 @@ import {
   AlertCircle,
   Trash2,
 } from "lucide-react";
-import { formatMDY } from "@/lib/time";
+import { APP_TZ, formatMDY } from "@/lib/time";
 import { extensionFee, extensionIsHalf } from "@/lib/extension-fee";
 import {
   markExtensionPaidAction,
@@ -210,6 +210,7 @@ function ExtensionRowCard({
             <div className="text-[11px] text-emerald-700 dark:text-emerald-400 mt-1">
               Accepted{row.accepted_by ? ` by ${row.accepted_by}` : ""} on{" "}
               {new Date(row.accepted_at).toLocaleDateString("en-US", {
+                timeZone: APP_TZ,
                 month: "short",
                 day: "numeric",
                 year: "numeric",

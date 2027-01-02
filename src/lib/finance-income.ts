@@ -24,7 +24,7 @@
  *
  * Pure: no server imports, so it can be tested in plain node.
  */
-import { pacificISO } from "./time";
+import { pacificDay } from "./time";
 
 export type IncomeKind = "stage" | "extension" | "fee" | "invoice";
 
@@ -130,11 +130,7 @@ export function dateColumnDay(v: string): string {
 /** A real moment (timestamptz, e.g. an extension marked paid at 6 PM):
  *  the Pacific day it happened. */
 export function timestampDay(v: string): string {
-  const s = String(v);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
-  return pacificISO(d);
+  return pacificDay(v);
 }
 
 export function buildIncomeRows(src: IncomeSources): IncomeRow[] {

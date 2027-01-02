@@ -15,7 +15,7 @@ import {
   Receipt,
 } from "lucide-react";
 import { Card } from "@/components/ui";
-import { formatMDY } from "@/lib/time";
+import { formatMDY, pacificDay } from "@/lib/time";
 import { type ActivityItem } from "@/lib/activity-items";
 
 export type { ActivityItem };
@@ -279,7 +279,7 @@ export default function ActivityFeed({
   const byDay = useMemo(() => {
     const m = new Map<string, ActivityItem[]>();
     for (const it of filtered) {
-      const key = it.created_at.slice(0, 10);
+      const key = pacificDay(it.created_at);
       const arr = m.get(key) ?? [];
       arr.push(it);
       m.set(key, arr);

@@ -9,7 +9,7 @@ import {
   XCircle,
   MapPin,
 } from "lucide-react";
-import { formatMDY } from "@/lib/time";
+import { formatMDY, formatRecordedDay } from "@/lib/time";
 
 type Status = "scheduled" | "staged" | "destaged" | "completed" | "cancelled";
 
@@ -183,7 +183,7 @@ export default function PortalStagesList({ cards }: { cards: PortalCard[] }) {
                         <CheckCircle2 size={12} /> Paid
                         {s.paid_at && (
                           <span className="text-xs text-slate-500 dark:text-slate-400">
-                            {formatMDY(s.paid_at)}
+                            {formatRecordedDay(s.paid_at)}
                           </span>
                         )}
                       </span>

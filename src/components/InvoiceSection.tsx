@@ -8,7 +8,7 @@ import {
   unmarkPaidAction,
   sendInvoiceEmailAction,
 } from "@/app/(app)/stages/actions";
-import { todayPacificISO } from "@/lib/time";
+import { formatMDY, todayPacificISO } from "@/lib/time";
 import CopyPayLinkButton from "@/components/CopyPayLinkButton";
 
 type Props = {
@@ -37,9 +37,8 @@ const METHODS = [
   { value: "other", label: "Other" },
 ];
 
-// Format any ISO date or timestamp as mm/dd/yy to match the rest of
-// the app. Handles a full ISO string like "2026-05-23T00:00:00Z" by
-// reading just the date portion.
+// Format as mm/dd/yy by reading just the date portion: only for values
+// read as their UTC day (invoice_generated_at, stages.paid_at).
 function fmt(date: string): string {
   const m = String(date).match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return String(date);
@@ -158,7 +157,7 @@ export default function InvoiceSection({
         )}
         {invoiceSentAt && (
           <div className="text-slate-600 dark:text-slate-400">
-            Emailed {fmt(invoiceSentAt)}
+            Emailed {formatMDY(invoiceSentAt)}
             {clientEmail ? ` to ${who}` : ""}
           </div>
         )}

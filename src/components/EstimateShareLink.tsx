@@ -21,6 +21,7 @@ import {
   sendEstimateEmailAction,
 } from "@/app/(app)/estimates/actions";
 import { useRouter } from "next/navigation";
+import { formatMDY } from "@/lib/time";
 
 /**
  * Admin UI for sharing an estimate with a client. Primary action is
@@ -152,13 +153,9 @@ export default function EstimateShareLink({
     ? `sms:${smsNumber}?body=${smsBody}`
     : `sms:?body=${smsBody}`;
 
-  // Format the "sent on" date once. Falls back to the raw ISO if we
-  // somehow get an unexpected shape.
-  const sentDateLabel = (() => {
-    if (!sentAt) return null;
-    const m = String(sentAt).match(/^(\d{4})-(\d{2})-(\d{2})/);
-    return m ? `${m[2]}/${m[3]}/${m[1].slice(-2)}` : sentAt;
-  })();
+  // Format the "sent on" date once: the Pacific day it was sent. Falls
+  // back to the raw value if we somehow get an unexpected shape.
+  const sentDateLabel = sentAt ? formatMDY(sentAt) : null;
 
   const isSent = !!sentAt;
   const sendDisabled = !clientEmail || pending;

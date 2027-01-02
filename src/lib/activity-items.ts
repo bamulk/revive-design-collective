@@ -1,3 +1,5 @@
+import { pacificDay } from "./time";
+
 // Shared activity-feed types + the photo-condensing transform, used by
 // both the global Activity page and the per-stage activity box.
 
@@ -43,7 +45,7 @@ export function condense(rows: ActivityRow[]): ActivityItem[] {
 
   for (const r of rows) {
     if (r.kind === "photo_added") {
-      const day = r.created_at.slice(0, 10);
+      const day = pacificDay(r.created_at);
       const key = `${day}|${r.stage_id ?? ""}|${r.actor_id ?? ""}`;
       const isVideo =
         (r.details as Record<string, unknown> | null)?.["media"] === "video";

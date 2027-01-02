@@ -104,3 +104,29 @@ export function formatMDY(value: string | Date | null | undefined): string {
   const yy = String(y).padStart(4, "0").slice(-2);
   return `${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}/${yy}`;
 }
+
+/**
+ * The Pacific day (YYYY-MM-DD) of a timestamp string — for grouping or
+ * comparing real moments by the day they happened here. A plain date
+ * ('YYYY-MM-DD') is already a calendar day and is returned as is; a
+ * string that isn't a date gives back its first 10 characters.
+ */
+export function pacificDay(value: string): string {
+  const s = String(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return s.slice(0, 10);
+  return pacificISO(d);
+}
+
+/**
+ * Format a day that is stored as a timestamp at UTC midnight
+ * (stages.paid_at, invoices.paid_at — a trigger writes the recorded
+ * payment day that way) as mm/dd/yy. Its UTC calendar day is the day
+ * that was recorded, so it is NOT moved to Pacific like a real moment.
+ * Returns "—" when empty.
+ */
+export function formatRecordedDay(value: string | null | undefined): string {
+  if (!value) return "—";
+  return formatMDY(String(value).slice(0, 10));
+}

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Card } from "@/components/ui";
 import CollapsibleSection from "@/components/CollapsibleSection";
-import { formatMDY, todayPacificISO } from "@/lib/time";
+import { formatMDY, pacificDay, todayPacificISO } from "@/lib/time";
 
 /**
  * Currently-staged list on the dashboard, extracted as its own async
@@ -25,7 +25,7 @@ export default async function CurrentlyStagedSection() {
   }
   const stagedWithDays = (stagedList ?? []).map((s: any) => {
     const baseDate =
-      s.stage_date ?? (s.created_at ? s.created_at.slice(0, 10) : null);
+      s.stage_date ?? (s.created_at ? pacificDay(s.created_at) : null);
     return {
       ...s,
       days: baseDate ? daysBetween(baseDate, todayISO) : null,
